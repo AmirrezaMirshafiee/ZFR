@@ -1,0 +1,173 @@
+import { Router } from 'express';
+import mongoose from 'mongoose';
+import { randomInt, randomUUID } from 'node:crypto';
+import { loginSchema, changePasswordSchema, otpRequestSchema, otpVerifySchema } from '@zfr/shared';
+import type { Config } from '../../core/config.js';
+import { AppError } from '../../core/errors.js';
+import { User, Session, Audit, Otp } from '../../core/models.js';
+import {
+  authenticate,
+  csrf,
+  principal,
+  issueSession,
+  clearSessionCookie,
+  hashPassword,
+  verifyPassword,
+  limitIp,
+  consumeLimit,
+  COOKIE,
+  digest,
+} from '../../core/security.js';
+import type { SmsAdapter } from '../notifications/sms.js';
+
+export function authRouter(config: Config, sms: SmsAdapter) {
+  const router = Router();
+  // Equal-cost verification for unknown accounts. The random dummy password is never used to sign in.
+  const dummyHash = hashPassword(randomUUID());
+  router.post('/login', limitIp('login', 30, 900000), async (req, res) => {
+    const body = loginSchema.parse(req.body);
+    await consumeLimit(`login-mobile:${body.mobile}`, 10, 900000);
+    const user = await User.findOne({ mobile: body.mobile }).select('+passwordHash');
+    const valid = await verifyPassword(user?.passwordHash ?? (await dummyHash), body.password);
+    if (!user || !valid)
+      throw new AppError(401, 'INVALID_CREDENTIALS', 'شماره موبایل یا رمز عبور درست نیست.');
+    if (user.status !== 'active' || user.archivedAt)
+      throw new AppError(403, 'ACCOUNT_INACTIVE', 'حساب شما غیرفعال است. با مربی تماس بگیرید.');
+    await Audit.create({ actorId: user._id, action: 'auth.login', target: String(user._id) });
+    res.json(await issueSession(res, user, config));
+  });
+  router.get('/me', authenticate, (req, res) => {
+    const p = principal(req);
+    res.json({ user: p.user, csrfToken: p.csrfToken });
+  });
+  router.post('/logout', async (req, res) => {
+    const token = req.cookies?.[COOKIE];
+    const session =
+      typeof token === 'string' && token.length <= 200
+        ? await Session.findOne({ tokenHash: digest(token) })
+        : null;
+    if (session && req.get('X-ZFR-CSRF') !== session.csrfToken)
+      throw new AppError(403, 'CSRF', 'درخواست معتبر نیست. صفحه را تازه‌سازی کنید.');
+    if (session) await Session.deleteOne({ _id: session._id });
+    clearSessionCookie(res, config);
+    res.set('Clear-Site-Data', '"cache", "storage"').status(204).end();
+  });
+  router.post(
+    '/change-password',
+    authenticate,
+    csrf,
+    limitIp('password', 10, 900000),
+    async (req, res) => {
+      const body = changePasswordSchema.parse(req.body),
+        p = principal(req);
+      const user = await User.findById(p.user.id).select('+passwordHash');
+      if (!user || !(await verifyPassword(user.passwordHash, body.currentPassword)))
+        throw new AppError(422, 'INVALID_PASSWORD', 'رمز فعلی درست نیست.');
+      if (body.currentPassword === body.newPassword)
+        throw new AppError(422, 'VALIDATION', 'رمز جدید باید متفاوت باشد.');
+      const passwordHash = await hashPassword(body.newPassword);
+      await mongoose.connection.transaction(async (session) => {
+        const updated = await User.updateOne(
+          { _id: user._id, authVersion: p.authVersion, status: 'active' },
+          { $set: { passwordHash, mustChangePassword: false }, $inc: { authVersion: 1 } },
+          { session },
+        );
+        if (!updated.modifiedCount)
+          throw new AppError(409, 'CONFLICT', 'حساب تغییر کرده است. دوباره وارد شوید.');
+        await Session.deleteMany({ userId: user._id }, { session });
+        await Otp.deleteMany({ userId: user._id }, { session });
+        await Audit.create(
+          [{ actorId: user._id, action: 'auth.password-changed', target: String(user._id) }],
+          { session },
+        );
+      });
+      user.authVersion = p.authVersion + 1;
+      user.mustChangePassword = false;
+      res.json(await issueSession(res, user, config));
+    },
+  );
+  router.post('/otp/request', limitIp('otp-request', 10, 900000), async (req, res) => {
+    const { mobile } = otpRequestSchema.parse(req.body);
+    await consumeLimit(`otp-mobile:${mobile}`, 3, 900000);
+    if (!sms.available)
+      throw new AppError(
+        503,
+        'SMS_UNAVAILABLE',
+        'بازیابی پیامکی هنوز فعال نیست. برای بازنشانی رمز با مربی تماس بگیرید.',
+      );
+    const code = String(randomInt(10000, 100000)),
+      codeHash = await hashPassword(code);
+    // Both known and unknown numbers receive the same public response.
+    const user = await User.findOne({ mobile, status: 'active', archivedAt: null });
+    if (user) {
+      const requestId = randomUUID();
+      await Otp.findOneAndUpdate(
+        { mobile },
+        {
+          userId: user._id,
+          authVersion: user.authVersion,
+          codeHash,
+          expiresAt: new Date(Date.now() + 120000),
+          attempts: 0,
+          requestedAt: new Date(),
+        },
+        { upsert: true },
+      );
+      try {
+        await sms.send({
+          mobile,
+          template: 'password-reset',
+          parameters: { code },
+          idempotencyKey: requestId,
+        });
+      } catch {
+        await Otp.deleteOne({ mobile, codeHash });
+        req.log.warn({ event: 'otp.delivery-failed' }, 'SMS delivery failed');
+      }
+    }
+    res.status(202).json({
+      message: 'اگر حساب فعالی با این شماره وجود داشته باشد، کد ارسال می‌شود.',
+      expiresIn: 120,
+    });
+  });
+  router.post('/otp/verify', limitIp('otp-verify', 20, 900000), async (req, res) => {
+    const body = otpVerifySchema.parse(req.body);
+    await consumeLimit(`otp-verify-mobile:${body.mobile}`, 10, 900000);
+    const otp = await Otp.findOneAndUpdate(
+      { mobile: body.mobile, expiresAt: { $gt: new Date() }, attempts: { $lt: 5 } },
+      { $inc: { attempts: 1 } },
+      { returnDocument: 'after' },
+    ).select('+codeHash');
+    const valid = await verifyPassword(otp?.codeHash ?? (await dummyHash), body.code);
+    if (!otp || !valid) throw new AppError(422, 'INVALID_OTP', 'کد نادرست یا منقضی شده است.');
+    const passwordHash = await hashPassword(body.newPassword);
+    await mongoose.connection.transaction(async (session) => {
+      const consumed = await Otp.deleteOne(
+        { _id: otp._id, codeHash: otp.codeHash, expiresAt: { $gt: new Date() } },
+        { session },
+      );
+      if (!consumed.deletedCount)
+        throw new AppError(422, 'INVALID_OTP', 'کد نادرست یا منقضی شده است.');
+      const user = await User.findOneAndUpdate(
+        {
+          _id: otp.userId,
+          authVersion: otp.authVersion,
+          mobile: body.mobile,
+          status: 'active',
+          archivedAt: null,
+        },
+        { $set: { passwordHash, mustChangePassword: false }, $inc: { authVersion: 1 } },
+        { session },
+      );
+      if (!user) throw new AppError(422, 'INVALID_OTP', 'کد نادرست یا منقضی شده است.');
+      await Session.deleteMany({ userId: user._id }, { session });
+      await Audit.create(
+        [{ actorId: user._id, action: 'auth.password-reset', target: String(user._id) }],
+        { session },
+      );
+    });
+    clearSessionCookie(res, config);
+    res.json({ message: 'رمز تغییر کرد. با رمز جدید وارد شوید.' });
+  });
+  return router;
+}

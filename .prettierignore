@@ -1,0 +1,9 @@
+node_modules
+.next
+dist
+package-lock.json
+zfr-docs/design/Design.html
+output
+tmp
+test-results
+playwright-report

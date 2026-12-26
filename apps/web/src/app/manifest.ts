@@ -1,0 +1,16 @@
+import type { MetadataRoute } from 'next';
+export default function manifest(): MetadataRoute.Manifest {
+  return {
+    name: 'تیم ظفر | ارسلان ظفر',
+    short_name: 'تیم ظفر',
+    description: 'پنل مربی و شاگردان ورزشی',
+    start_url: '/',
+    scope: '/',
+    display: 'standalone',
+    background_color: '#f3f3f5',
+    theme_color: '#0d1217',
+    lang: 'fa',
+    dir: 'rtl',
+    icons: [{ src: '/icon.svg', sizes: 'any', type: 'image/svg+xml', purpose: 'any' }],
+  };
+}

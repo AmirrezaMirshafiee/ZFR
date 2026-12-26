@@ -1,0 +1,560 @@
+'use client';
+import { useEffect, useState, useRef, type FormEvent } from 'react';
+import { useRouter } from 'next/navigation';
+import Link from 'next/link';
+import Image from 'next/image';
+import {
+  ArrowRight,
+  KeyRound,
+  Archive,
+  ShieldCheck,
+  Pencil,
+  LockKeyhole,
+  Camera,
+} from 'lucide-react';
+import { toast } from 'sonner';
+import {
+  formatToman,
+  formatPersianDate,
+  tehranDate,
+  studentTypeLabels,
+  studentStatusLabels,
+  studentLevelLabels,
+  type Student,
+  type NotesPage,
+  type StudentCredentials,
+} from '@zfr/shared';
+import { api } from '@/lib/api';
+import { Button } from '../ui/button';
+import { Dialog } from '../ui/dialog';
+import { EmptyState } from '../ui/states';
+import { StudentEditor, CredentialTicket, TextAreaField } from './editor';
+export function Avatar({ student }: { student: Student }) {
+  const [source, setSource] = useState<{ id: string; url: string } | null>(null);
+  useEffect(() => {
+    let active = true;
+    if (student.avatarFileId)
+      void api<{ url: string }>(`/files/${student.avatarFileId}/url`)
+        .then(({ url }) => {
+          if (active) setSource({ id: student.avatarFileId!, url });
+        })
+        .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [student.avatarFileId]);
+  return (
+    <span className="avatar avatar-large">
+      {source?.id === student.avatarFileId ? (
+        <Image
+          unoptimized
+          src={source!.url}
+          alt={student.name}
+          width={85}
+          height={85}
+          onError={() => setSource(null)}
+        />
+      ) : (
+        student.name.slice(0, 1)
+      )}
+    </span>
+  );
+}
+function AvatarEditor({
+  student,
+  csrfToken,
+  self,
+  onSaved,
+}: {
+  student: Student;
+  csrfToken: string;
+  self: boolean;
+  onSaved: (student: Student) => void;
+}) {
+  const [busy, setBusy] = useState(false),
+    input = useRef<HTMLInputElement>(null);
+  async function upload(file?: File) {
+    if (!file) return;
+    if (
+      file.size > 5 * 1024 * 1024 ||
+      !['image/png', 'image/jpeg', 'image/webp'].includes(file.type)
+    ) {
+      toast.error('تصویر JPG، PNG یا WebP تا ۵ مگابایت انتخاب کنید.');
+      return;
+    }
+    setBusy(true);
+    try {
+      const body = new FormData();
+      body.set('file', file);
+      body.set('kind', 'avatar');
+      if (!self) body.set('ownerStudentId', student.id);
+      const uploaded = await api<{ id: string }>('/files', { method: 'POST', body, csrfToken });
+      onSaved(
+        await api<Student>(self ? '/me/profile' : `/students/${student.id}`, {
+          method: 'PATCH',
+          body: { avatarFileId: uploaded.id, revision: student.revision },
+          csrfToken,
+        }),
+      );
+      toast.success('تصویر ذخیره شد.');
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'بارگذاری انجام نشد.');
+    } finally {
+      setBusy(false);
+      if (input.current) input.current.value = '';
+    }
+  }
+  return (
+    <>
+      <input
+        className="sr-only"
+        type="file"
+        accept="image/jpeg,image/png,image/webp"
+        ref={input}
+        onChange={(event) => void upload(event.target.files?.[0])}
+        aria-label="تصویر پروفایل"
+        tabIndex={-1}
+      />
+      <Button
+        size="small"
+        variant="secondary"
+        disabled={busy}
+        onClick={() => input.current?.click()}
+      >
+        <Camera size={16} />
+        {busy ? 'بارگذاری…' : 'تغییر تصویر'}
+      </Button>
+    </>
+  );
+}
+function PrivateNotes({
+  studentId,
+  csrfToken,
+  archived,
+  onChanged,
+}: {
+  studentId: string;
+  csrfToken: string;
+  archived: boolean;
+  onChanged: () => void;
+}) {
+  const [data, setData] = useState<NotesPage | null>(null),
+    [error, setError] = useState(''),
+    [busy, setBusy] = useState(false),
+    [page, setPage] = useState(1),
+    [refresh, setRefresh] = useState(0);
+  useEffect(() => {
+    let active = true;
+    void api<NotesPage>(`/students/${studentId}/notes?page=${page}`)
+      .then((result) => {
+        if (active) {
+          setData(result);
+          setError('');
+        }
+      })
+      .catch((e) => {
+        if (active) setError(e.message);
+      });
+    return () => {
+      active = false;
+    };
+  }, [studentId, page, refresh]);
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const text = String(new FormData(form).get('text') || '').trim();
+    if (!text) return;
+    setBusy(true);
+    setError('');
+    try {
+      await api(`/students/${studentId}/notes`, { method: 'POST', csrfToken, body: { text } });
+      form.reset();
+      setPage(1);
+      setRefresh((value) => value + 1);
+      onChanged();
+      toast.success('یادداشت ذخیره شد.');
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'ذخیره انجام نشد.');
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <div className="notes-grid">
+      <div>
+        <div className="privacy-notice">
+          <LockKeyhole size={18} />
+          <p>این یادداشت‌ها فقط برای مربی قابل مشاهده‌اند.</p>
+        </div>
+        {!archived && (
+          <form method="post" onSubmit={submit} className="note-form">
+            <TextAreaField
+              label="یادداشت تازه"
+              name="text"
+              placeholder="نکته‌ای برای جلسه بعد…"
+              rows={5}
+              maxLength={5000}
+              required
+            />
+            <Button type="submit" disabled={busy}>
+              {busy ? 'ذخیره…' : 'ذخیره یادداشت'}
+            </Button>
+          </form>
+        )}
+        {error && (
+          <div className="form-error" role="alert">
+            {error}
+            <Button size="small" variant="ghost" onClick={() => setRefresh((value) => value + 1)}>
+              تلاش دوباره
+            </Button>
+          </div>
+        )}
+      </div>
+      <div className="notes-list">
+        {!data ? (
+          <p className="muted">در حال دریافت یادداشت‌ها…</p>
+        ) : data.items.length ? (
+          data.items.map((note) => (
+            <article className="coach-note" key={note.id}>
+              <header>
+                <b>{note.authorName}</b>
+                <time>{formatPersianDate(tehranDate(new Date(note.createdAt)))}</time>
+              </header>
+              <p>{note.text}</p>
+            </article>
+          ))
+        ) : (
+          <EmptyState title="هنوز یادداشتی ثبت نشده">
+            نکات پیگیری این شاگرد را اینجا نگه دارید.
+          </EmptyState>
+        )}
+        {data && data.pages > 1 && (
+          <div className="pagination">
+            <Button variant="ghost" disabled={page === 1} onClick={() => setPage(page - 1)}>
+              قبل
+            </Button>
+            <span>
+              {page} / {data.pages}
+            </span>
+            <Button variant="ghost" disabled={page >= data.pages} onClick={() => setPage(page + 1)}>
+              بعد
+            </Button>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+export function StudentDetail({
+  initial,
+  csrfToken,
+  self = false,
+}: {
+  initial: Student;
+  csrfToken: string;
+  self?: boolean;
+}) {
+  const [student, setStudent] = useState(initial),
+    [tab, setTab] = useState<'info' | 'notes'>('info'),
+    [editing, setEditing] = useState(false),
+    [action, setAction] = useState<string | null>(null),
+    [busy, setBusy] = useState(false),
+    [error, setError] = useState(''),
+    [credentials, setCredentials] = useState<StudentCredentials | null>(null);
+  const router = useRouter();
+  const archived = student.status === 'archived';
+  function saved(value: Student) {
+    setStudent(value);
+    setEditing(false);
+    router.refresh();
+  }
+  async function act() {
+    if (!action) return;
+    setBusy(true);
+    setError('');
+    try {
+      const result = await api<Student | StudentCredentials>(`/students/${student.id}/${action}`, {
+        method: 'POST',
+        csrfToken,
+        body: {},
+      });
+      if ('temporaryPassword' in result) {
+        setCredentials(result);
+        setStudent(result.student);
+      } else setStudent(result);
+      setAction(null);
+      router.refresh();
+      toast.success('تغییر ثبت شد.');
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'عملیات انجام نشد.');
+    } finally {
+      setBusy(false);
+    }
+  }
+  const actions: Record<string, { title: string; text: string }> = {
+    deactivate: {
+      title: 'غیرفعال‌سازی حساب',
+      text: 'شاگرد از نشست‌های فعلی خارج می‌شود و تا فعال‌سازی دوباره نمی‌تواند وارد شود. سوابق حفظ می‌شوند.',
+    },
+    activate: { title: 'فعال‌سازی حساب', text: 'شاگرد می‌تواند دوباره با رمز خودش وارد شود.' },
+    archive: {
+      title: 'آرشیو شاگرد',
+      text: 'ورود شاگرد بسته و پروفایل از فهرست اصلی خارج می‌شود. سوابق و یادداشت‌ها حفظ می‌شوند. پروفایل آرشیوشده قابل ویرایش یا فعال‌سازی نیست.',
+    },
+    'reset-password': {
+      title: 'بازنشانی رمز',
+      text: 'رمز و نشست‌های قبلی باطل می‌شوند. رمز موقت تازه را در اختیار شاگرد بگذارید.',
+    },
+  };
+  return (
+    <>
+      <div className="profile-breadcrumb">
+        {!self && (
+          <Link href="/coach/students">
+            <ArrowRight size={17} />
+            بازگشت به شاگردان
+          </Link>
+        )}
+      </div>
+      <section className="student-profile">
+        <div className="profile-cover">
+          <Image src="/images/bells.jpg" alt="" fill sizes="(max-width: 760px) 100vw, 1000px" />
+        </div>
+        <div className="profile-header">
+          <Avatar student={student} />
+          <div className="profile-identity">
+            <h1>{student.name}</h1>
+            <div className="identity-meta">
+              <span className={`badge ${student.status === 'active' ? 'blue' : ''}`}>
+                {studentStatusLabels[student.status]}
+              </span>
+              <span className="badge">{studentTypeLabels[student.type]}</span>
+              <span dir="ltr" className="muted">
+                {student.mobile}
+              </span>
+            </div>
+          </div>
+          {!archived && (
+            <div className="profile-tools">
+              <Button variant="secondary" size="small" onClick={() => setEditing(true)}>
+                <Pencil size={16} />
+                ویرایش اطلاعات
+              </Button>
+              <AvatarEditor student={student} csrfToken={csrfToken} self={self} onSaved={saved} />
+            </div>
+          )}
+        </div>
+        {!self && !archived && (
+          <div className="profile-actions">
+            <Button
+              size="small"
+              variant="ghost"
+              onClick={() => {
+                setError('');
+                setAction(student.status === 'active' ? 'deactivate' : 'activate');
+              }}
+            >
+              <ShieldCheck size={16} />
+              {student.status === 'active' ? 'غیرفعال‌سازی' : 'فعال‌سازی'}
+            </Button>
+            <Button
+              size="small"
+              variant="ghost"
+              onClick={() => {
+                setError('');
+                setAction('reset-password');
+              }}
+            >
+              <KeyRound size={16} />
+              بازنشانی رمز
+            </Button>
+            <Button
+              size="small"
+              variant="danger"
+              onClick={() => {
+                setError('');
+                setAction('archive');
+              }}
+            >
+              <Archive size={16} />
+              آرشیو شاگرد
+            </Button>
+          </div>
+        )}
+        <div role="tablist" className="profile-tabs" aria-label="بخش‌های پروفایل">
+          <button
+            id="info-tab"
+            role="tab"
+            type="button"
+            aria-selected={tab === 'info'}
+            aria-controls="profile-panel"
+            tabIndex={tab === 'info' ? 0 : -1}
+            onKeyDown={(e) => {
+              if (!self && ['ArrowLeft', 'ArrowRight', 'End'].includes(e.key)) {
+                e.preventDefault();
+                setTab('notes');
+                document.getElementById('notes-tab')?.focus();
+              }
+            }}
+            onClick={() => setTab('info')}
+          >
+            اطلاعات
+          </button>
+          {!self && (
+            <button
+              id="notes-tab"
+              role="tab"
+              type="button"
+              aria-selected={tab === 'notes'}
+              aria-controls="profile-panel"
+              tabIndex={tab === 'notes' ? 0 : -1}
+              onKeyDown={(e) => {
+                if (['ArrowLeft', 'ArrowRight', 'Home'].includes(e.key)) {
+                  e.preventDefault();
+                  setTab('info');
+                  document.getElementById('info-tab')?.focus();
+                }
+              }}
+              onClick={() => setTab('notes')}
+            >
+              یادداشت خصوصی
+              <LockKeyhole size={14} />
+            </button>
+          )}
+          <span className="muted">برنامه و عضویت به‌زودی</span>
+        </div>
+        <div
+          role="tabpanel"
+          id="profile-panel"
+          aria-labelledby={tab === 'info' ? 'info-tab' : 'notes-tab'}
+          className="profile-panel"
+        >
+          {tab === 'notes' && !self ? (
+            <PrivateNotes
+              studentId={student.id}
+              csrfToken={csrfToken}
+              archived={archived}
+              onChanged={() => {
+                void api<Student>(`/students/${student.id}`)
+                  .then(setStudent)
+                  .catch(() => {});
+              }}
+            />
+          ) : (
+            <div className="profile-info-grid">
+              <section className="card">
+                <h2>اطلاعات فردی</h2>
+                <dl>
+                  <div>
+                    <dt>تاریخ تولد</dt>
+                    <dd>{student.birthDate ? formatPersianDate(student.birthDate) : 'ثبت نشده'}</dd>
+                  </div>
+                  <div>
+                    <dt>قد</dt>
+                    <dd>
+                      {student.heightCm
+                        ? `${new Intl.NumberFormat('fa-IR').format(student.heightCm)} سانتی‌متر`
+                        : 'ثبت نشده'}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt>وزن</dt>
+                    <dd>
+                      {student.weightKg
+                        ? `${new Intl.NumberFormat('fa-IR').format(student.weightKg)} کیلوگرم`
+                        : 'ثبت نشده'}
+                    </dd>
+                  </div>
+                </dl>
+              </section>
+              <section className="card">
+                <h2>مسیر تمرین</h2>
+                <dl>
+                  <div>
+                    <dt>سطح</dt>
+                    <dd>{studentLevelLabels[student.level]}</dd>
+                  </div>
+                  <div>
+                    <dt>هدف</dt>
+                    <dd>{student.goal || 'ثبت نشده'}</dd>
+                  </div>
+                  <div>
+                    <dt>مدت پیش‌فرض</dt>
+                    <dd>
+                      {new Intl.NumberFormat('fa-IR').format(student.defaultDuration)} ماه شمسی
+                    </dd>
+                  </div>
+                  <div>
+                    <dt>شهریه اختصاصی</dt>
+                    <dd>
+                      {student.feeOverride === null
+                        ? 'شهریه عمومی'
+                        : formatToman(student.feeOverride)}
+                    </dd>
+                  </div>
+                </dl>
+              </section>
+              <section className="card limitations-card">
+                <h2>محدودیت‌های جسمی</h2>
+                <p>{student.limitations || 'محدودیتی ثبت نشده است.'}</p>
+                <small>قابل مشاهده برای شاگرد و مربی</small>
+              </section>
+            </div>
+          )}
+        </div>
+      </section>
+      <Dialog
+        open={editing}
+        onOpenChange={setEditing}
+        title="ویرایش پروفایل"
+        description="اطلاعات شاگرد را به‌روز کنید."
+      >
+        <StudentEditor
+          key={student.revision}
+          student={student}
+          csrfToken={csrfToken}
+          self={self}
+          onSaved={saved}
+        />
+      </Dialog>
+      <Dialog
+        open={Boolean(action)}
+        onOpenChange={(open) => {
+          if (!open && !busy) setAction(null);
+        }}
+        title={action ? actions[action]!.title : 'تأیید عملیات'}
+        description={action ? actions[action]!.text : ''}
+      >
+        {error && (
+          <div role="alert" className="form-error">
+            {error}
+          </div>
+        )}
+        <div className="form-actions">
+          <Button
+            variant={action === 'archive' ? 'danger' : 'accent'}
+            onClick={act}
+            disabled={busy}
+          >
+            {busy ? 'در حال انجام…' : 'تأیید و ادامه'}
+          </Button>
+          <Button variant="ghost" disabled={busy} onClick={() => setAction(null)}>
+            انصراف
+          </Button>
+        </div>
+      </Dialog>
+      <Dialog
+        open={Boolean(credentials)}
+        onOpenChange={(open) => {
+          if (!open) setCredentials(null);
+        }}
+        title="رمز موقت"
+        description="رمز جدید را برای شاگرد نگه دارید."
+      >
+        {credentials && (
+          <CredentialTicket credentials={credentials} onDone={() => setCredentials(null)} />
+        )}
+      </Dialog>
+    </>
+  );
+}

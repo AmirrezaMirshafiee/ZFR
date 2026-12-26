@@ -1,0 +1,40 @@
+import { z } from 'zod';
+const schema = z
+  .object({
+    NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
+    PORT: z.coerce.number().int().min(1).max(65535).default(4000),
+    APP_ORIGIN: z.url().default('http://localhost:3000'),
+    MONGODB_URI: z.string().regex(/^mongodb(?:\+srv)?:\/\//),
+    SESSION_DAYS: z.coerce.number().int().min(1).max(30).default(7),
+    S3_ENDPOINT: z.union([z.url(), z.literal('')]).optional(),
+    S3_REGION: z.string().default('us-east-1'),
+    S3_BUCKET: z.string().default('zfr-private'),
+    S3_ACCESS_KEY: z.string().optional(),
+    S3_SECRET_KEY: z.string().optional(),
+    SMS_ENDPOINT: z.union([z.url(), z.literal('')]).optional(),
+    SMS_TOKEN: z.string().optional(),
+  })
+  .superRefine((env, ctx) => {
+    if (new URL(env.APP_ORIGIN).origin !== env.APP_ORIGIN)
+      ctx.addIssue({
+        code: 'custom',
+        path: ['APP_ORIGIN'],
+        message: 'Use an origin without path or trailing slash',
+      });
+    if (env.NODE_ENV === 'production' && !env.APP_ORIGIN.startsWith('https://'))
+      ctx.addIssue({
+        code: 'custom',
+        path: ['APP_ORIGIN'],
+        message: 'HTTPS required in production',
+      });
+    if (env.SMS_ENDPOINT && (!env.SMS_ENDPOINT.startsWith('https://') || !env.SMS_TOKEN))
+      ctx.addIssue({
+        code: 'custom',
+        path: ['SMS_ENDPOINT'],
+        message: 'SMS requires HTTPS and a token',
+      });
+  });
+export type Config = z.infer<typeof schema>;
+export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
+  return schema.parse(source);
+}

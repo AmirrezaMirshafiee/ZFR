@@ -1,0 +1,823 @@
+import { beforeAll, afterAll, beforeEach, describe, it, expect } from 'vitest';
+import { MongoMemoryReplSet } from 'mongodb-memory-server';
+import mongoose from 'mongoose';
+import request from 'supertest';
+import sharp from 'sharp';
+import type { Role } from '@zfr/shared';
+import { createApp } from '../src/app';
+import { loadConfig } from '../src/core/config';
+import { connectDb } from '../src/core/db';
+import { hashPassword } from '../src/core/security';
+import { User, Session, Audit, Otp, PrivateFile, Outbox } from '../src/core/models';
+import { dispatchNext, enqueue } from '../src/core/jobs/outbox';
+import type { SmsMessage } from '../src/modules/notifications/sms';
+import type { FileStorage } from '../src/modules/files/routes';
+import { StudentProfile, CoachNote } from '../src/modules/students/models';
+const origin = 'http://localhost:3000',
+  password = 'Test-only-password-42';
+let replica: MongoMemoryReplSet, app: ReturnType<typeof createApp>, encoded: string;
+const sent: SmsMessage[] = [],
+  objects = new Map<string, Buffer>();
+const storage: FileStorage = {
+  async put(key, body) {
+    objects.set(key, body);
+  },
+  async remove(key) {
+    objects.delete(key);
+  },
+  async signedUrl(key) {
+    return `https://private.example/${key}?expires=300`;
+  },
+};
+const sms = {
+  available: true,
+  async send(message: SmsMessage) {
+    sent.push(message);
+  },
+};
+async function user(role: Role = 'student', extra: Record<string, unknown> = {}) {
+  return User.create({
+    name: 'کاربر آزمایشی',
+    mobile: '09123456789',
+    passwordHash: encoded,
+    role,
+    mustChangePassword: false,
+    ...extra,
+  });
+}
+async function login(
+  agent: ReturnType<typeof request.agent>,
+  mobile = '09123456789',
+  pass = password,
+) {
+  return agent.post('/api/v1/auth/login').set('Origin', origin).send({ mobile, password: pass });
+}
+beforeAll(async () => {
+  replica = await MongoMemoryReplSet.create({
+    binary: {
+      version: '8.2.2',
+      ...(process.env.MONGOMS_SYSTEM_BINARY
+        ? { systemBinary: process.env.MONGOMS_SYSTEM_BINARY }
+        : {}),
+    },
+    replSet: { count: 1 },
+  });
+  await connectDb(replica.getUri('zfr_test'));
+  app = createApp(
+    loadConfig({ NODE_ENV: 'test', APP_ORIGIN: origin, MONGODB_URI: replica.getUri('zfr_test') }),
+    { sms, storage },
+  );
+  encoded = await hashPassword(password);
+});
+beforeEach(async () => {
+  await Promise.all(
+    Object.values(mongoose.connection.collections).map((collection) => collection.deleteMany({})),
+  );
+  sent.length = 0;
+  objects.clear();
+});
+afterAll(async () => {
+  await mongoose.disconnect();
+  if (replica) await replica.stop();
+});
+describe('authentication and authorization', () => {
+  it('creates an HttpOnly session from a Persian mobile and returns no credential material', async () => {
+    await user();
+    const agent = request.agent(app);
+    const response = await login(agent, '۰۹۱۲۳۴۵۶۷۸۹');
+    expect(response.status).toBe(200);
+    expect(response.headers['set-cookie']![0]).toContain('HttpOnly');
+    expect(response.headers['set-cookie']![0]).toContain('SameSite=Lax');
+    expect(response.body.user.passwordHash).toBeUndefined();
+    expect(response.body.csrfToken).toBeTruthy();
+    expect((await agent.get('/api/v1/auth/me')).body.user.mobile).toBe('09123456789');
+    expect(await Session.countDocuments()).toBe(1);
+    expect(await Audit.countDocuments({ action: 'auth.login' })).toBe(1);
+  });
+  it('rejects wrong passwords and unknown numbers with the same error', async () => {
+    await user();
+    const a = await login(request.agent(app), '09123456789', 'wrong');
+    const b = await login(request.agent(app), '09999999999', 'wrong');
+    expect(a.status).toBe(401);
+    expect(a.body).toEqual(b.body);
+  });
+  it.each(['inactive', 'archived'])('blocks %s accounts', async (status) => {
+    await user('student', { status });
+    expect((await login(request.agent(app))).status).toBe(403);
+    expect(await Session.countDocuments()).toBe(0);
+  });
+  it('blocks students from coach API with 403', async () => {
+    await user();
+    const agent = request.agent(app);
+    await login(agent);
+    expect((await agent.get('/api/v1/coach/overview')).status).toBe(403);
+    expect((await agent.get('/api/v1/me/overview')).status).toBe(200);
+  });
+  it('requires explicit assistant permissions', async () => {
+    const u = await user('assistant');
+    const agent = request.agent(app);
+    await login(agent);
+    expect((await agent.get('/api/v1/coach/overview')).status).toBe(403);
+    await User.updateOne({ _id: u._id }, { permissions: ['dashboard:read'] });
+    expect((await agent.get('/api/v1/coach/overview')).status).toBe(200);
+    expect((await agent.get('/api/v1/me/overview')).status).toBe(403);
+  });
+  it('checks status and expiration on every request without waiting for TTL cleanup', async () => {
+    const u = await user();
+    const agent = request.agent(app);
+    await login(agent);
+    await User.updateOne({ _id: u._id }, { status: 'inactive' });
+    expect((await agent.get('/api/v1/auth/me')).status).toBe(401);
+    await User.updateOne({ _id: u._id }, { status: 'active' });
+    await Session.updateMany({}, { expiresAt: new Date(0) });
+    expect((await agent.get('/api/v1/auth/me')).status).toBe(401);
+  });
+  it('requires temporary password rotation server-side, invalidates all old sessions, and rotates CSRF', async () => {
+    await user('student', { mustChangePassword: true });
+    const agent = request.agent(app),
+      other = request.agent(app);
+    const auth = await login(agent);
+    await login(other);
+    expect((await agent.get('/api/v1/me/overview')).body.error.code).toBe(
+      'PASSWORD_CHANGE_REQUIRED',
+    );
+    const changed = await agent
+      .post('/api/v1/auth/change-password')
+      .set('Origin', origin)
+      .set('X-ZFR-CSRF', auth.body.csrfToken)
+      .send({ currentPassword: password, newPassword: 'new-secure-password-54' });
+    expect(changed.status).toBe(200);
+    expect(changed.body.csrfToken).not.toBe(auth.body.csrfToken);
+    expect(changed.body.user.mustChangePassword).toBe(false);
+    expect((await other.get('/api/v1/auth/me')).status).toBe(401);
+    expect((await agent.get('/api/v1/me/overview')).status).toBe(200);
+    expect((await login(request.agent(app))).status).toBe(401);
+  });
+  it('rejects short passwords and wrong current passwords', async () => {
+    await user();
+    const agent = request.agent(app),
+      auth = await login(agent);
+    for (const body of [
+      { currentPassword: password, newPassword: 'short' },
+      { currentPassword: 'wrong', newPassword: 'new-secure-password-54' },
+    ]) {
+      expect(
+        (
+          await agent
+            .post('/api/v1/auth/change-password')
+            .set('Origin', origin)
+            .set('X-ZFR-CSRF', auth.body.csrfToken)
+            .send(body)
+        ).status,
+      ).toBe(422);
+    }
+  });
+  it('rejects absent/foreign Origin and missing CSRF tokens', async () => {
+    await user();
+    const agent = request.agent(app);
+    expect(
+      (await agent.post('/api/v1/auth/login').send({ mobile: '09123456789', password })).status,
+    ).toBe(403);
+    const auth = await login(agent);
+    expect(
+      (
+        await agent
+          .post('/api/v1/auth/logout')
+          .set('Origin', 'https://evil.example')
+          .set('X-ZFR-CSRF', auth.body.csrfToken)
+      ).status,
+    ).toBe(403);
+    expect((await agent.post('/api/v1/auth/logout').set('Origin', origin)).status).toBe(403);
+  });
+  it('logs out and revokes the cookie even if replayed', async () => {
+    await user();
+    const agent = request.agent(app),
+      auth = await login(agent);
+    const cookie = auth.headers['set-cookie']![0]!.split(';')[0]!;
+    expect(
+      (
+        await agent
+          .post('/api/v1/auth/logout')
+          .set('Origin', origin)
+          .set('X-ZFR-CSRF', auth.body.csrfToken)
+      ).status,
+    ).toBe(204);
+    expect((await request(app).get('/api/v1/auth/me').set('Cookie', cookie)).status).toBe(401);
+  });
+  it('can log out after deactivation, expiration or prior session deletion', async () => {
+    const u = await user();
+    const agent = request.agent(app),
+      auth = await login(agent);
+    await User.updateOne({ _id: u._id }, { status: 'inactive' });
+    await Session.updateMany({}, { expiresAt: new Date(0) });
+    const logout = () =>
+      agent
+        .post('/api/v1/auth/logout')
+        .set('Origin', origin)
+        .set('X-ZFR-CSRF', auth.body.csrfToken);
+    expect((await logout()).status).toBe(204);
+    expect((await logout()).status).toBe(204);
+    expect(await Session.countDocuments()).toBe(0);
+  });
+  it('rate limits repeated login attempts', async () => {
+    await user();
+    const agent = request.agent(app);
+    for (let i = 0; i < 10; i++)
+      expect((await login(agent, '09123456789', 'wrong')).status).toBe(401);
+    expect((await login(agent)).status).toBe(429);
+  });
+  it('returns structured errors for invalid JSON and missing resources', async () => {
+    expect(
+      (
+        await request(app)
+          .post('/api/v1/auth/login')
+          .set('Origin', origin)
+          .set('Content-Type', 'application/json')
+          .send('{')
+      ).body.error.code,
+    ).toBe('BAD_REQUEST');
+    expect((await request(app).get('/missing')).status).toBe(404);
+    expect((await request(app).get('/health')).body.status).toBe('ok');
+  });
+});
+describe('password recovery', () => {
+  it('invalidates an outstanding OTP after password change or credential version change', async () => {
+    const u = await user();
+    const agent = request.agent(app);
+    const auth = await login(agent);
+    await request(app)
+      .post('/api/v1/auth/otp/request')
+      .set('Origin', origin)
+      .send({ mobile: u.mobile });
+    const code = sent[0]!.parameters.code!;
+    const changed = await agent
+      .post('/api/v1/auth/change-password')
+      .set('Origin', origin)
+      .set('X-ZFR-CSRF', auth.body.csrfToken)
+      .send({ currentPassword: password, newPassword: 'new-password-after-otp' });
+    expect(changed.status).toBe(200);
+    expect(await Otp.countDocuments()).toBe(0);
+    expect(
+      (
+        await request(app)
+          .post('/api/v1/auth/otp/verify')
+          .set('Origin', origin)
+          .send({ mobile: u.mobile, code, newPassword: 'stale-otp-password-99' })
+      ).status,
+    ).toBe(422);
+    await request(app)
+      .post('/api/v1/auth/otp/request')
+      .set('Origin', origin)
+      .send({ mobile: u.mobile });
+    await User.updateOne({ _id: u._id }, { $inc: { authVersion: 1 } });
+    expect(
+      (
+        await request(app).post('/api/v1/auth/otp/verify').set('Origin', origin).send({
+          mobile: u.mobile,
+          code: sent[1]!.parameters.code!,
+          newPassword: 'stale-version-password',
+        })
+      ).status,
+    ).toBe(422);
+  });
+  it('returns the same response for known/unknown numbers, keeps OTP hashed, and consumes it once', async () => {
+    await user();
+    const agent = request.agent(app);
+    await login(agent);
+    const a = await request(app)
+      .post('/api/v1/auth/otp/request')
+      .set('Origin', origin)
+      .send({ mobile: '09123456789' });
+    const b = await request(app)
+      .post('/api/v1/auth/otp/request')
+      .set('Origin', origin)
+      .send({ mobile: '09999999999' });
+    expect(a.status).toBe(202);
+    expect(a.body).toEqual(b.body);
+    expect(sent).toHaveLength(1);
+    const code = sent[0]!.parameters.code!;
+    expect((await Otp.findOne().select('+codeHash'))!.codeHash).not.toContain(code);
+    const body = { mobile: '09123456789', code, newPassword: 'reset-new-password-23' };
+    expect(
+      (await request(app).post('/api/v1/auth/otp/verify').set('Origin', origin).send(body)).status,
+    ).toBe(200);
+    expect((await agent.get('/api/v1/auth/me')).status).toBe(401);
+    expect(
+      (await request(app).post('/api/v1/auth/otp/verify').set('Origin', origin).send(body)).status,
+    ).toBe(422);
+    expect((await login(request.agent(app), body.mobile, body.newPassword)).status).toBe(200);
+  });
+  it('rejects expired OTP and locks a code after five attempts', async () => {
+    await user();
+    await request(app)
+      .post('/api/v1/auth/otp/request')
+      .set('Origin', origin)
+      .send({ mobile: '09123456789' });
+    const verify = (code: string) =>
+      request(app)
+        .post('/api/v1/auth/otp/verify')
+        .set('Origin', origin)
+        .send({ mobile: '09123456789', code, newPassword: 'reset-new-password-23' });
+    for (let i = 0; i < 5; i++) expect((await verify('00000')).status).toBe(422);
+    expect((await verify(sent[0]!.parameters.code!)).status).toBe(422);
+    await Otp.updateMany({}, { attempts: 0, expiresAt: new Date(0) });
+    expect((await verify(sent[0]!.parameters.code!)).status).toBe(422);
+  });
+  it('never exposes delivery errors as account-existence information', async () => {
+    const failing = createApp(loadConfig({ NODE_ENV: 'test', MONGODB_URI: replica.getUri() }), {
+      sms: {
+        available: true,
+        async send() {
+          throw new Error('provider failure');
+        },
+      },
+      storage,
+    });
+    await user();
+    const known = await request(failing)
+      .post('/api/v1/auth/otp/request')
+      .set('Origin', origin)
+      .send({ mobile: '09123456789' });
+    expect(known.status).toBe(202);
+    expect(await Otp.countDocuments()).toBe(0);
+  });
+});
+describe('private files', () => {
+  it('returns validation errors for truncated file headers instead of a server error', async () => {
+    await user();
+    const agent = request.agent(app),
+      auth = await login(agent);
+    const response = await agent
+      .post('/api/v1/files')
+      .set('Origin', origin)
+      .set('X-ZFR-CSRF', auth.body.csrfToken)
+      .field('kind', 'avatar')
+      .attach('file', Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), 'truncated.png');
+    expect(response.status).toBe(422);
+  });
+  it('enforces ownership and keeps program PDF closed until grants exist', async () => {
+    const u = await user(),
+      other = await user('student', { mobile: '09999999999' });
+    const agent = request.agent(app);
+    await login(agent);
+    const own = await PrivateFile.create({
+      ownerStudentId: u._id,
+      uploadedBy: u._id,
+      kind: 'receipt',
+      key: 'r/own.pdf',
+      mime: 'application/pdf',
+      size: 20,
+    });
+    const foreign = await PrivateFile.create({
+      ownerStudentId: other._id,
+      uploadedBy: other._id,
+      kind: 'receipt',
+      key: 'r/foreign.pdf',
+      mime: 'application/pdf',
+      size: 20,
+    });
+    const program = await PrivateFile.create({
+      ownerStudentId: u._id,
+      uploadedBy: u._id,
+      kind: 'pdf',
+      key: 'p/program.pdf',
+      mime: 'application/pdf',
+      size: 20,
+    });
+    expect((await agent.get(`/api/v1/files/${own._id}/url`)).body.expiresIn).toBe(300);
+    expect((await agent.get(`/api/v1/files/${foreign._id}/url`)).status).toBe(404);
+    expect((await agent.get(`/api/v1/files/${program._id}/url`)).status).toBe(404);
+    expect((await agent.get('/api/v1/files/not-an-id/url')).status).toBe(404);
+  });
+  it('validates actual file bytes and prevents assigning another owner', async () => {
+    await user();
+    const agent = request.agent(app),
+      auth = await login(agent);
+    const response = await agent
+      .post('/api/v1/files')
+      .set('Origin', origin)
+      .set('X-ZFR-CSRF', auth.body.csrfToken)
+      .field('kind', 'avatar')
+      .attach('file', Buffer.from('<script>alert(1)</script>'), {
+        filename: 'avatar.png',
+        contentType: 'image/png',
+      });
+    expect(response.status).toBe(422);
+    expect(objects.size).toBe(0);
+    const forbidden = await agent
+      .post('/api/v1/files')
+      .set('Origin', origin)
+      .set('X-ZFR-CSRF', auth.body.csrfToken)
+      .field('kind', 'avatar')
+      .field('ownerStudentId', 'aaaaaaaaaaaaaaaaaaaaaaaa')
+      .attach('file', Buffer.from('fake'), 'avatar.png');
+    expect(forbidden.status).toBe(403);
+  });
+  it('accepts a real image, strips metadata, and ignores the filename', async () => {
+    await user();
+    const agent = request.agent(app),
+      auth = await login(agent);
+    const png = await sharp({
+      create: { width: 10, height: 10, channels: 3, background: '#ff7e39' },
+    })
+      .png()
+      .toBuffer();
+    const response = await agent
+      .post('/api/v1/files')
+      .set('Origin', origin)
+      .set('X-ZFR-CSRF', auth.body.csrfToken)
+      .field('kind', 'avatar')
+      .attach('file', png, { filename: 'unsafe.html', contentType: 'text/html' });
+    expect(response.status).toBe(201);
+    expect(response.body.mime).toBe('image/webp');
+    expect(objects.size).toBe(1);
+    expect((await sharp([...objects.values()][0]!).metadata()).exif).toBeUndefined();
+  });
+  it('rejects files larger than 5MB', async () => {
+    await user();
+    const agent = request.agent(app),
+      auth = await login(agent);
+    const response = await agent
+      .post('/api/v1/files')
+      .set('Origin', origin)
+      .set('X-ZFR-CSRF', auth.body.csrfToken)
+      .field('kind', 'receipt')
+      .attach('file', Buffer.alloc(5 * 1024 * 1024 + 1), 'large.pdf');
+    expect(response.status).toBe(422);
+    expect(objects.size).toBe(0);
+  });
+});
+describe('transactional outbox', () => {
+  const now = new Date('2026-12-24T08:00:00Z');
+  async function queue(key: string) {
+    await mongoose.connection.transaction(async (session) => {
+      await enqueue(
+        'sms.notification',
+        { mobile: '09123456789', template: 'notice', parameters: {} },
+        key,
+        session,
+      );
+    });
+    await Outbox.updateMany({}, { runAt: now });
+  }
+  it('deduplicates enqueue and delivers once', async () => {
+    await queue('same');
+    await queue('same');
+    expect(await Outbox.countDocuments()).toBe(1);
+    await dispatchNext(sms, now);
+    expect(await dispatchNext(sms, now)).toBe(false);
+    expect(sent).toHaveLength(1);
+  });
+  it('retries with a stable idempotency key and stops after three failures', async () => {
+    await queue('retry');
+    const calls: string[] = [];
+    const failing = {
+      available: true,
+      async send(m: SmsMessage) {
+        calls.push(m.idempotencyKey);
+        throw new Error('offline');
+      },
+    };
+    for (let i = 0; i < 3; i++) {
+      await Outbox.updateMany({}, { runAt: now });
+      await dispatchNext(failing, now);
+    }
+    expect(calls).toEqual(['retry', 'retry', 'retry']);
+    expect((await Outbox.findOne())!.status).toBe('failed');
+    expect(await dispatchNext(failing, now)).toBe(false);
+  });
+  it('respects quiet hours and only one concurrent worker claims a job', async () => {
+    await queue('claim');
+    expect(await dispatchNext(sms, new Date('2026-12-24T01:00:00Z'))).toBe(false);
+    await Promise.all([dispatchNext(sms, now), dispatchNext(sms, now)]);
+    expect(sent).toHaveLength(1);
+  });
+  it('recovers abandoned leases while honoring the three-attempt maximum', async () => {
+    await queue('abandoned');
+    await Outbox.updateOne(
+      { dedupeKey: 'abandoned' },
+      { status: 'processing', attempts: 1, lockedUntil: new Date(0) },
+    );
+    expect(await dispatchNext(sms, now)).toBe(true);
+    expect(sent).toHaveLength(1);
+    await queue('exhausted');
+    await Outbox.updateOne(
+      { dedupeKey: 'exhausted' },
+      { status: 'processing', attempts: 3, lockedUntil: new Date(0) },
+    );
+    expect(await dispatchNext(sms, now)).toBe(false);
+    expect(sent).toHaveLength(1);
+    expect((await Outbox.findOne({ dedupeKey: 'exhausted' }))!.status).toBe('failed');
+  });
+});
+
+describe('student management', () => {
+  async function coach() {
+    await user('coach');
+    const agent = request.agent(app),
+      auth = await login(agent);
+    const post = (path: string, body: Record<string, unknown> = {}) =>
+      agent
+        .post(`/api/v1${path}`)
+        .set('Origin', origin)
+        .set('X-ZFR-CSRF', auth.body.csrfToken)
+        .send(body);
+    const patch = (path: string, body: Record<string, unknown>) =>
+      agent
+        .patch(`/api/v1${path}`)
+        .set('Origin', origin)
+        .set('X-ZFR-CSRF', auth.body.csrfToken)
+        .send(body);
+    const create = (extra: Record<string, unknown> = {}) =>
+      post('/students', { name: 'علی کریمی', mobile: '09121112222', ...extra });
+    return { agent, auth, post, patch, create };
+  }
+  it('creates an atomic profile/account and returns a usable temporary password only once', async () => {
+    const c = await coach(),
+      result = await c.create({ feeOverride: 18000000, defaultDuration: 3 });
+    expect(result.status).toBe(201);
+    expect(result.body.temporaryPassword).toHaveLength(16);
+    expect(result.body.student).toMatchObject({
+      mobile: '09121112222',
+      feeOverride: 18000000,
+      defaultDuration: 3,
+      status: 'active',
+    });
+    const account = await User.findById(result.body.student.id).select('+passwordHash');
+    expect(account!.passwordHash).toMatch(/^\$argon2id\$/);
+    expect(account!.passwordHash).not.toContain(result.body.temporaryPassword);
+    const student = request.agent(app),
+      auth = await login(student, '09121112222', result.body.temporaryPassword);
+    expect(auth.status).toBe(200);
+    expect(auth.body.user.mustChangePassword).toBe(true);
+    expect((await student.get('/api/v1/me/profile')).status).toBe(403);
+    const detail = await c.agent.get(`/api/v1/students/${account!._id}`);
+    expect(JSON.stringify(detail.body)).not.toMatch(
+      /password|authVersion|csrfToken|permissions|coachNotes/i,
+    );
+    expect(await StudentProfile.countDocuments()).toBe(1);
+  });
+  it('rejects duplicate normalized numbers, including concurrent creates, without orphan profiles', async () => {
+    const c = await coach();
+    const results = await Promise.all([c.create(), c.create({ mobile: '+98 912 111 2222' })]);
+    expect(results.map((r) => r.status).sort()).toEqual([201, 409]);
+    expect(results.find((r) => r.status === 409)!.body.error.code).toBe('DUPLICATE_MOBILE');
+    expect((await c.create({ mobile: '۰۹۱۲۱۱۱۲۲۲۲' })).status).toBe(409);
+    expect(await User.countDocuments({ role: 'student' })).toBe(1);
+    expect(await StudentProfile.countDocuments()).toBe(1);
+    expect(await Audit.countDocuments({ action: 'student.created' })).toBe(1);
+  });
+  it('supports normalized and literal search, filters, stable pagination and invalid-query rejection', async () => {
+    const c = await coach();
+    await c.create();
+    await c.create({ name: 'سارا نمونه', mobile: '09121112223', type: 'online' });
+    const query = (q: Record<string, unknown>) => c.agent.get('/api/v1/students').query(q);
+    expect((await query({ q: 'علي كريمي' })).body.total).toBe(1);
+    expect((await query({ q: '۰۹۱۲۱۱۱' })).body.total).toBe(2);
+    expect((await query({ q: '+989121112222' })).body.total).toBe(1);
+    expect((await query({ q: '.*' })).body.total).toBe(0);
+    expect((await query({ q: '()' })).body.total).toBe(0);
+    expect((await query({ type: 'online' })).body.items[0].name).toBe('سارا نمونه');
+    const a = await query({ page: 1, limit: 1 }),
+      b = await query({ page: 2, limit: 1 });
+    expect(a.body.pages).toBe(2);
+    expect(a.body.items[0].id).not.toBe(b.body.items[0].id);
+    expect((await query({ page: 0 })).status).toBe(422);
+    expect((await query({ unknown: 'value' })).status).toBe(422);
+    expect(JSON.stringify(a.body)).not.toMatch(/password|authVersion|permissions|coachNotes/i);
+  });
+  it('validates edits, prevents stale overwrites and rolls back duplicate mobile edits', async () => {
+    const c = await coach(),
+      first = await c.create(),
+      second = await c.create({ mobile: '09121112223' });
+    const path = `/students/${first.body.student.id}`;
+    expect((await c.patch(path, { revision: 0, mobile: second.body.student.mobile })).status).toBe(
+      409,
+    );
+    expect((await c.patch(path, { revision: 0, feeOverride: -1 })).status).toBe(422);
+    expect((await c.patch(path, { revision: 0, birthDate: '2001-02-29' })).status).toBe(422);
+    expect(
+      (await c.patch(path, { revision: 0, name: 'نام تازه', feeOverride: 0, defaultDuration: 6 }))
+        .status,
+    ).toBe(200);
+    const stale = await c.patch(path, { revision: 0, name: 'نام قدیمی' });
+    expect(stale.status).toBe(409);
+    const current = await c.agent.get(`/api/v1${path}`);
+    expect(current.body).toMatchObject({
+      name: 'نام تازه',
+      mobile: '09121112222',
+      feeOverride: 0,
+      defaultDuration: 6,
+      revision: 1,
+    });
+    expect((await User.findById(first.body.student.id))!.name).toBe('نام تازه');
+    expect((await c.agent.get('/api/v1/students/not-an-id')).status).toBe(404);
+  });
+  it('serializes competing edits so only one matching revision wins', async () => {
+    const c = await coach(),
+      result = await c.create(),
+      path = `/students/${result.body.student.id}`;
+    const responses = await Promise.all([
+      c.patch(path, { revision: 0, name: 'نام اول' }),
+      c.patch(path, { revision: 0, name: 'نام دوم' }),
+    ]);
+    expect(responses.map((r) => r.status).sort()).toEqual([200, 409]);
+    expect((await StudentProfile.findOne())!.revision).toBe(1);
+  });
+  it.each(['student', 'assistant'] as const)(
+    'forbids %s from coach profiles and notes',
+    async (role) => {
+      await user(role, { permissions: ['dashboard:read', 'files:read', 'files:write'] });
+      const agent = request.agent(app),
+        auth = await login(agent),
+        id = 'aaaaaaaaaaaaaaaaaaaaaaaa';
+      for (const path of ['/students', `/students/${id}`, `/students/${id}/notes`])
+        expect((await agent.get(`/api/v1${path}`)).status).toBe(403);
+      expect(
+        (
+          await agent
+            .post('/api/v1/students')
+            .set('Origin', origin)
+            .set('X-ZFR-CSRF', auth.body.csrfToken)
+            .send({ name: 'نام تازه', mobile: '09121112222' })
+        ).status,
+      ).toBe(403);
+    },
+  );
+  it('allows only personal self edits and never exposes private coach notes in student responses', async () => {
+    const c = await coach(),
+      result = await c.create(),
+      id = result.body.student.id;
+    await User.updateOne({ _id: id }, { mustChangePassword: false });
+    await c.post(`/students/${id}/notes`, { text: 'محرمانه: فقط مربی' });
+    const student = request.agent(app),
+      auth = await login(student, '09121112222', result.body.temporaryPassword);
+    const patch = (body: Record<string, unknown>) =>
+      student
+        .patch('/api/v1/me/profile')
+        .set('Origin', origin)
+        .set('X-ZFR-CSRF', auth.body.csrfToken)
+        .send(body);
+    const own = await student.get('/api/v1/me/profile');
+    expect(own.status).toBe(200);
+    for (const extra of [
+      { mobile: '09999999999' },
+      { feeOverride: 0 },
+      { role: 'coach' },
+      { status: 'active' },
+      { defaultDuration: 12 },
+      { type: 'online' },
+      { userId: c.auth.body.user.id },
+    ])
+      expect((await patch({ revision: own.body.revision, ...extra })).status).toBe(422);
+    expect(
+      (
+        await patch({
+          revision: own.body.revision,
+          name: 'نام انتخابی شاگرد',
+          goal: 'افزایش قدرت',
+          weightKg: 75.5,
+        })
+      ).status,
+    ).toBe(200);
+    for (const path of ['/me/profile', '/me/overview', '/auth/me']) {
+      const response = await student.get(`/api/v1${path}`);
+      expect(response.status).toBe(200);
+      expect(JSON.stringify(response.body)).not.toMatch(
+        /محرمانه|coachNotes|authorName|passwordHash/,
+      );
+    }
+    expect((await student.get(`/api/v1/students/${id}/notes`)).status).toBe(403);
+  });
+  it('invalidates live sessions and OTP on mobile changes and reset-password', async () => {
+    const c = await coach(),
+      result = await c.create(),
+      id = result.body.student.id;
+    await User.updateOne({ _id: id }, { mustChangePassword: false });
+    const student = request.agent(app);
+    await login(student, '09121112222', result.body.temporaryPassword);
+    await request(app)
+      .post('/api/v1/auth/otp/request')
+      .set('Origin', origin)
+      .send({ mobile: '09121112222' });
+    expect(await Otp.countDocuments({ userId: id })).toBe(1);
+    expect((await c.patch(`/students/${id}`, { revision: 0, mobile: '09121112224' })).status).toBe(
+      200,
+    );
+    expect((await student.get('/api/v1/auth/me')).status).toBe(401);
+    expect(await Otp.countDocuments({ userId: id })).toBe(0);
+    await login(student, '09121112224', result.body.temporaryPassword);
+    const reset = await c.post(`/students/${id}/reset-password`);
+    expect(reset.status).toBe(200);
+    expect((await student.get('/api/v1/auth/me')).status).toBe(401);
+    expect((await login(student, '09121112224', result.body.temporaryPassword)).status).toBe(401);
+    const auth = await login(student, '09121112224', reset.body.temporaryPassword);
+    expect(auth.body.user.mustChangePassword).toBe(true);
+    expect((await student.get('/api/v1/me/profile')).status).toBe(403);
+  });
+  it('deactivates/re-activates accounts and archives without deleting any history', async () => {
+    const c = await coach(),
+      result = await c.create(),
+      id = result.body.student.id;
+    await User.updateOne({ _id: id }, { mustChangePassword: false });
+    await c.post(`/students/${id}/notes`, { text: 'سابقه محفوظ' });
+    const file = await PrivateFile.create({
+      ownerStudentId: id,
+      uploadedBy: id,
+      kind: 'avatar',
+      key: 'avatar/keep.webp',
+      mime: 'image/webp',
+      size: 10,
+    });
+    const student = request.agent(app);
+    await login(student, '09121112222', result.body.temporaryPassword);
+    expect((await c.post(`/students/${id}/deactivate`)).body.status).toBe('inactive');
+    expect((await student.get('/api/v1/auth/me')).status).toBe(401);
+    expect((await login(student, '09121112222', result.body.temporaryPassword)).status).toBe(403);
+    expect((await c.post(`/students/${id}/activate`)).body.status).toBe('active');
+    expect((await login(student, '09121112222', result.body.temporaryPassword)).status).toBe(200);
+    const archived = await c.post(`/students/${id}/archive`);
+    expect(archived.body.status).toBe('archived');
+    expect(archived.body.archivedAt).toBeTruthy();
+    expect((await student.get('/api/v1/auth/me')).status).toBe(401);
+    expect((await c.agent.get('/api/v1/students')).body.total).toBe(0);
+    expect((await c.agent.get('/api/v1/students?status=archived')).body.total).toBe(1);
+    expect((await c.agent.get(`/api/v1/students/${id}/notes`)).body.items[0].text).toBe(
+      'سابقه محفوظ',
+    );
+    expect(await User.exists({ _id: id })).toBeTruthy();
+    expect(await StudentProfile.exists({ userId: id })).toBeTruthy();
+    expect(await PrivateFile.exists({ _id: file._id })).toBeTruthy();
+    for (const action of ['activate', 'deactivate', 'reset-password', 'archive'])
+      expect((await c.post(`/students/${id}/${action}`)).status).toBe(409);
+    expect((await c.post(`/students/${id}/notes`, { text: 'یادداشت تازه' })).status).toBe(409);
+    expect(
+      (await c.patch(`/students/${id}`, { revision: archived.body.revision, name: 'نام تازه' }))
+        .status,
+    ).toBe(409);
+  });
+  it('attaches only avatars owned by the student and supports removal', async () => {
+    const c = await coach(),
+      result = await c.create(),
+      id = result.body.student.id;
+    const own = await PrivateFile.create({
+      ownerStudentId: id,
+      uploadedBy: id,
+      kind: 'avatar',
+      key: 'avatar/own.webp',
+      mime: 'image/webp',
+      size: 10,
+    });
+    const wrongKind = await PrivateFile.create({
+      ownerStudentId: id,
+      uploadedBy: id,
+      kind: 'receipt',
+      key: 'receipt/own.pdf',
+      mime: 'application/pdf',
+      size: 10,
+    });
+    const foreign = await PrivateFile.create({
+      ownerStudentId: c.auth.body.user.id,
+      uploadedBy: id,
+      kind: 'avatar',
+      key: 'avatar/foreign.webp',
+      mime: 'image/webp',
+      size: 10,
+    });
+    for (const file of [foreign, wrongKind])
+      expect(
+        (await c.patch(`/students/${id}`, { revision: 0, avatarFileId: String(file._id) })).status,
+      ).toBe(404);
+    expect(
+      (await c.patch(`/students/${id}`, { revision: 0, avatarFileId: String(own._id) })).body
+        .avatarFileId,
+    ).toBe(String(own._id));
+    expect(
+      (await c.patch(`/students/${id}`, { revision: 1, avatarFileId: null })).body.avatarFileId,
+    ).toBeNull();
+  });
+  it('paginates notes and rejects empty/oversized text without exposing internal author IDs', async () => {
+    const c = await coach(),
+      result = await c.create(),
+      id = result.body.student.id;
+    for (const text of [' ', 'x'.repeat(5001)])
+      expect((await c.post(`/students/${id}/notes`, { text })).status).toBe(422);
+    await CoachNote.insertMany(
+      Array.from({ length: 21 }, (_, i) => ({
+        studentId: id,
+        text: `یادداشت ${i}`,
+        authorId: c.auth.body.user.id,
+        authorName: 'مربی',
+      })),
+    );
+    const first = await c.agent.get(`/api/v1/students/${id}/notes`),
+      second = await c.agent.get(`/api/v1/students/${id}/notes?page=2`);
+    expect(first.body.items).toHaveLength(20);
+    expect(second.body.items).toHaveLength(1);
+    expect(first.body.pages).toBe(2);
+    expect(first.body.items.map((n: { id: string }) => n.id)).not.toContain(
+      second.body.items[0].id,
+    );
+    expect(JSON.stringify(first.body)).not.toContain('authorId');
+  });
+});

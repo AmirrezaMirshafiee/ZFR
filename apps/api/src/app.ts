@@ -1,0 +1,71 @@
+import express from 'express';
+import cookieParser from 'cookie-parser';
+import helmet from 'helmet';
+import { pinoHttp } from 'pino-http';
+import { randomUUID } from 'node:crypto';
+import mongoose from 'mongoose';
+import type { Config } from './core/config.js';
+import { AppError, errorHandler } from './core/errors.js';
+import {
+  authenticate,
+  passwordChanged,
+  requirePermission,
+  requireRole,
+  originGuard,
+  principal,
+} from './core/security.js';
+import { authRouter } from './modules/auth/routes.js';
+import { fileRouter, type FileStorage } from './modules/files/routes.js';
+import { createSmsAdapter, type SmsAdapter } from './modules/notifications/sms.js';
+import { createStorage } from './modules/files/storage.js';
+import { studentsRouter, selfProfileRouter } from './modules/students/routes.js';
+
+export function createApp(
+  config: Config,
+  overrides: { sms?: SmsAdapter; storage?: FileStorage } = {},
+) {
+  const app = express();
+  app.disable('x-powered-by');
+  app.use(helmet());
+  app.use(
+    pinoHttp({
+      level: config.NODE_ENV === 'test' ? 'silent' : 'info',
+      genReqId: () => randomUUID(),
+      serializers: {
+        req: (req) => ({ id: req.id, method: req.method, url: req.url?.split('?')[0] }),
+        res: (res) => ({ statusCode: res.statusCode }),
+      },
+    }),
+  );
+  app.use((_req, res, next) => {
+    res.set('Cache-Control', 'no-store');
+    next();
+  });
+  app.get(['/health', '/api/health'], async (_req, res) => {
+    try {
+      await mongoose.connection.db!.admin().ping();
+      res.json({ status: 'ok', database: 'up' });
+    } catch {
+      res.status(503).json({ status: 'degraded', database: 'down' });
+    }
+  });
+  app.use(originGuard(config));
+  app.use(express.json({ limit: '32kb' }));
+  app.use(cookieParser());
+  app.use('/api/v1/auth', authRouter(config, overrides.sms ?? createSmsAdapter(config)));
+  app.use('/api/v1', authenticate, passwordChanged);
+  app.use('/api/v1/files', fileRouter(overrides.storage ?? createStorage(config)));
+  app.use('/api/v1/students', studentsRouter());
+  app.use('/api/v1/me/profile', selfProfileRouter());
+  app.get('/api/v1/coach/overview', requirePermission('dashboard:read'), (req, res) =>
+    res.json({ user: principal(req).user, phase: 'foundation' }),
+  );
+  app.get('/api/v1/me/overview', requireRole('student'), (req, res) =>
+    res.json({ user: principal(req).user, phase: 'foundation' }),
+  );
+  app.use((_req, _res) => {
+    throw new AppError(404, 'NOT_FOUND', 'این مسیر پیدا نشد.');
+  });
+  app.use(errorHandler);
+  return app;
+}
