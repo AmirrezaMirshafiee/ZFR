@@ -1,3 +1,6 @@
+import { Version, AccessGrant, BillingPeriod, Notification } from '../src/modules/training/models';
+import { generateVersionPdf } from '../src/modules/training/pdf';
+import { trainingJobs } from '../src/modules/training/jobs';
 import { beforeAll, afterAll, beforeEach, describe, it, expect } from 'vitest';
 import { MongoMemoryReplSet } from 'mongodb-memory-server';
 import mongoose from 'mongoose';
@@ -819,5 +822,353 @@ describe('student management', () => {
       second.body.items[0].id,
     );
     expect(JSON.stringify(first.body)).not.toContain('authorId');
+  });
+});
+
+describe('training phase 4', () => {
+  async function fixture() {
+    const coach = await user('coach');
+    const student = await user('student', { mobile: '09123456780' });
+    const agent = request.agent(app),
+      auth = await login(agent);
+    const post = (path: string, body: object) =>
+      agent
+        .post(`/api/v1${path}`)
+        .set('Origin', origin)
+        .set('X-ZFR-CSRF', auth.body.csrfToken)
+        .send(body);
+    const patch = (path: string, body: object) =>
+      agent
+        .patch(`/api/v1${path}`)
+        .set('Origin', origin)
+        .set('X-ZFR-CSRF', auth.body.csrfToken)
+        .send(body);
+    const ex = await post('/exercises', { nameFa: 'اسکوات', primaryMuscle: 'پا' });
+    expect(ex.status).toBe(201);
+    const body = {
+      studentId: String(student._id),
+      title: 'برنامه آزمایشی',
+      goal: 'قدرت',
+      startDate: '2026-01-01',
+      endDate: '2027-12-31',
+      days: [
+        {
+          id: 'day1',
+          title: 'روز اول',
+          date: '2026-12-27',
+          isRest: false,
+          note: '',
+          items: [
+            {
+              id: 'item1',
+              exerciseId: ex.body.id,
+              nameSnapshot: 'اسکوات',
+              sets: 3,
+              reps: '12',
+              weight: '',
+              restSec: 60,
+              tempo: '',
+              note: '',
+              mediaIds: [],
+            },
+          ],
+        },
+      ],
+    };
+    const p = await post('/programs', body);
+    expect(p.status).toBe(201);
+    return { coach, student, agent, post, patch, body, program: p.body, exercise: ex.body };
+  }
+  async function publish(f: Awaited<ReturnType<typeof fixture>>, revision: number) {
+    const ready = await f.post(`/programs/${f.program.id}/ready`, { revision });
+    expect(ready.status).toBe(200);
+    const published = await f.post(`/programs/${f.program.id}/publish`, {
+      revision: ready.body.revision,
+    });
+    expect(published.status).toBe(200);
+    return published.body;
+  }
+  it('publishes atomically, preserves v1 and its PDF when bank and draft change', async () => {
+    const f = await fixture();
+    const v1 = await publish(f, 0);
+    expect(await Outbox.countDocuments()).toBe(2);
+    expect(await Version.countDocuments()).toBe(1);
+    await generateVersionPdf(v1.version.id, storage, async () => Buffer.from('%PDF-1.7 first'));
+    await generateVersionPdf(v1.version.id, storage, async () => {
+      throw new Error('Already-ready PDF must not render again');
+    });
+    const first = (await Version.findById(v1.version.id))!;
+    const firstKey = (await PrivateFile.findById(first.pdfFileId))!.key;
+    const {
+      id: _id,
+      revision,
+      archivedAt: _a,
+      createdAt: _c,
+      updatedAt: _u,
+      searchName: _s,
+      ...exercise
+    } = f.exercise;
+    void _id;
+    void _a;
+    void _c;
+    void _u;
+    void _s;
+    expect(
+      (await f.patch(`/exercises/${f.exercise.id}`, { ...exercise, revision, nameFa: 'نام تازه' }))
+        .status,
+    ).toBe(200);
+    const changed = await f.patch(`/programs/${f.program.id}`, {
+      ...f.body,
+      title: 'برنامه دوم',
+      revision: v1.program.revision,
+    });
+    expect(changed.status).toBe(200);
+    const v2 = await publish(f, changed.body.revision);
+    await generateVersionPdf(v2.version.id, storage, async () => Buffer.from('%PDF-1.7 second'));
+    expect((await Version.findById(first._id))!.snapshot.days[0].items[0].nameSnapshot).toBe(
+      'اسکوات',
+    );
+    expect((await Version.findById(first._id))!.pdfFileId).toEqual(first.pdfFileId);
+    expect(objects.get(firstKey)!.toString()).toBe('%PDF-1.7 first');
+    expect(objects.size).toBe(2);
+  });
+  it('hides drafts and ungranted publications, rejects IDOR, keeps granted old versions accessible', async () => {
+    const f = await fixture(),
+      studentAgent = request.agent(app);
+    await login(studentAgent, f.student.mobile);
+    expect((await studentAgent.get('/api/v1/programs')).status).toBe(403);
+    expect((await studentAgent.get('/api/v1/me/programs')).body.items).toEqual([]);
+    const one = await publish(f, 0);
+    expect(await AccessGrant.countDocuments()).toBe(0);
+    expect((await studentAgent.get(`/api/v1/me/versions/${one.version.id}`)).status).toBe(404);
+    const period = await BillingPeriod.create({
+      studentId: f.student._id,
+      startDate: '2020-01-01',
+      endDate: '2099-12-31',
+      status: 'active',
+    });
+    const changed = await f.patch(`/programs/${f.program.id}`, {
+      ...f.body,
+      revision: one.program.revision,
+    });
+    const two = await publish(f, changed.body.revision);
+    expect(await AccessGrant.countDocuments({ billingPeriodId: period._id })).toBe(1);
+    expect((await studentAgent.get(`/api/v1/me/versions/${two.version.id}`)).status).toBe(200);
+    await generateVersionPdf(two.version.id, storage, async () => Buffer.from('%PDF'));
+    const v = (await Version.findById(two.version.id))!;
+    expect((await studentAgent.get(`/api/v1/files/${v.pdfFileId}/url`)).status).toBe(200);
+    const stranger = await user('student', { mobile: '09123456781' }),
+      other = request.agent(app);
+    await login(other, stranger.mobile);
+    expect((await other.get(`/api/v1/me/versions/${two.version.id}`)).status).toBe(404);
+    expect((await other.get(`/api/v1/files/${v.pdfFileId}/url`)).status).toBe(404);
+    await BillingPeriod.updateOne({ _id: period._id }, { status: 'expired' });
+    expect((await studentAgent.get(`/api/v1/me/versions/${two.version.id}`)).status).toBe(200);
+  });
+  it('rejects stale edits and double publication without duplicate outbox events', async () => {
+    const f = await fixture();
+    const ready = await f.post(`/programs/${f.program.id}/ready`, { revision: 0 });
+    const results = await Promise.all([
+      f.post(`/programs/${f.program.id}/publish`, { revision: ready.body.revision }),
+      f.post(`/programs/${f.program.id}/publish`, { revision: ready.body.revision }),
+    ]);
+    expect(results.map((r) => r.status).sort()).toEqual([200, 409]);
+    expect(await Version.countDocuments()).toBe(1);
+    expect(await Outbox.countDocuments()).toBe(2);
+    expect((await f.patch(`/programs/${f.program.id}`, { ...f.body, revision: 0 })).status).toBe(
+      409,
+    );
+  });
+  it('validates rest days, dates, duplicate IDs and archived students', async () => {
+    const f = await fixture();
+    expect((await f.post('/programs', { ...f.body, endDate: '2025-01-01' })).status).toBe(422);
+    expect(
+      (await f.post('/programs', { ...f.body, days: [{ ...f.body.days[0], isRest: true }] }))
+        .status,
+    ).toBe(422);
+    expect(
+      (await f.post('/programs', { ...f.body, days: [f.body.days[0], f.body.days[0]] })).status,
+    ).toBe(422);
+    await User.updateOne({ _id: f.student._id }, { status: 'archived', archivedAt: new Date() });
+    expect((await f.post(`/programs/${f.program.id}/ready`, { revision: 0 })).status).toBe(404);
+  });
+  it('copies templates and programs with independent IDs and exposes bounded calendar entries', async () => {
+    const f = await fixture();
+    const t = await f.post('/templates', { title: 'الگوی قدرت', days: f.body.days });
+    expect(t.status).toBe(201);
+    const copy = await f.post(`/templates/${t.body.id}/apply`, {
+      studentId: String(f.student._id),
+      startDate: '2027-01-01',
+      endDate: '2027-02-01',
+    });
+    expect(copy.status).toBe(201);
+    expect(copy.body.days[0].id).not.toBe(f.body.days[0]!.id);
+    expect(copy.body.days[0].date).toBeNull();
+    const cloned = await f.post(`/programs/${f.program.id}/copy`, {
+      studentId: String(f.student._id),
+    });
+    expect(cloned.status).toBe(201);
+    expect(cloned.body.days[0].items[0].id).not.toBe('item1');
+    expect(
+      (await f.agent.get('/api/v1/calendar?from=2026-12-01&to=2026-12-31')).body.items,
+    ).toHaveLength(2);
+    expect((await f.agent.get('/api/v1/calendar?from=2026-01-01&to=2027-01-01')).status).toBe(422);
+  });
+  it('dispatches in-app publication independently, deduplicates messages and records failed PDF', async () => {
+    const f = await fixture();
+    await BillingPeriod.create({
+      studentId: f.student._id,
+      startDate: '2020-01-01',
+      endDate: '2099-01-01',
+      status: 'active',
+    });
+    const result = await publish(f, 0),
+      jobs = trainingJobs(storage);
+    await jobs.handle('training.published', { versionId: result.version.id });
+    await jobs.handle('training.published', { versionId: result.version.id });
+    expect(await Notification.countDocuments({ userId: f.student._id })).toBe(1);
+    expect(await Outbox.countDocuments({ event: 'sms.notification' })).toBe(1);
+    await jobs.failed('pdf.generate', { versionId: result.version.id });
+    await jobs.failed('pdf.generate', { versionId: result.version.id });
+    expect((await Version.findById(result.version.id))!.pdfStatus).toBe('failed');
+    expect(await Notification.countDocuments({ userId: f.coach._id })).toBe(1);
+    expect((await f.post(`/versions/${result.version.id}/pdf/retry`, {})).status).toBe(202);
+    expect((await f.post(`/versions/${result.version.id}/pdf/retry`, {})).status).toBe(409);
+  });
+  it('requires an authenticated grant again for local PDF content', async () => {
+    const f = await fixture();
+    await BillingPeriod.create({
+      studentId: f.student._id,
+      startDate: '2020-01-01',
+      endDate: '2099-12-31',
+      status: 'active',
+    });
+    const published = await publish(f, 0);
+    await generateVersionPdf(published.version.id, storage, async () =>
+      Buffer.from('%PDF-1.7 private'),
+    );
+    const version = (await Version.findById(published.version.id))!;
+    const localApp = createApp(
+      loadConfig({ NODE_ENV: 'test', MONGODB_URI: replica.getUri('zfr_test'), APP_ORIGIN: origin }),
+      {
+        sms,
+        storage: {
+          ...storage,
+          async read(key) {
+            return objects.get(key)!;
+          },
+        },
+      },
+    );
+    const a = request.agent(localApp);
+    await login(a, f.student.mobile);
+    const url = (await a.get(`/api/v1/files/${version.pdfFileId}/url`)).body.url;
+    expect(url).toBe(`/api/v1/files/${version.pdfFileId}/content`);
+    expect((await request(localApp).get(url)).status).toBe(401);
+    const content = await a.get(url);
+    expect(content.status).toBe(200);
+    expect(content.headers['content-type']).toContain('application/pdf');
+    expect(content.headers['content-disposition']).toContain('.pdf');
+    expect(content.headers['cache-control']).toBe('no-store');
+    await AccessGrant.deleteMany({ studentId: f.student._id });
+    expect((await a.get(url)).status).toBe(404);
+  });
+  it('runs PDF jobs outside SMS hours and never retries uncertain Limo delivery', async () => {
+    const now = new Date('2030-01-01T22:00:00Z');
+    await Outbox.create({
+      event: 'pdf.generate',
+      payload: { versionId: 'test' },
+      dedupeKey: 'night-pdf',
+      runAt: new Date(0),
+    });
+    let calls = 0;
+    await dispatchNext(sms, now, {
+      async handle() {
+        calls++;
+      },
+      async failed() {},
+    });
+    expect(calls).toBe(1);
+    await Outbox.create({
+      event: 'sms.notification',
+      payload: { mobile: '09123456789', template: 'program', parameters: {} },
+      dedupeKey: 'limo',
+      runAt: new Date(0),
+    });
+    const adapter = {
+      available: true,
+      retrySafe: false,
+      async send() {
+        calls++;
+        throw Error('timeout');
+      },
+    };
+    await dispatchNext(adapter, new Date('2030-01-02T08:00:00Z'));
+    await dispatchNext(adapter, new Date('2030-01-02T09:00:00Z'));
+    expect(calls).toBe(2);
+    expect((await Outbox.findOne({ dedupeKey: 'limo' }))!.status).toBe('failed');
+  });
+});
+
+describe('provider-managed OTP', () => {
+  it('supports login, binds purpose, consumes the local challenge and blocks replay', async () => {
+    await user();
+    let checks = 0;
+    const limoApp = createApp(
+      loadConfig({ NODE_ENV: 'test', MONGODB_URI: replica.getUri('zfr_test'), APP_ORIGIN: origin }),
+      {
+        storage,
+        sms: {
+          available: true,
+          async requestCode() {},
+          async verifyCode(_mobile, code) {
+            checks++;
+            return code === '123456';
+          },
+          async send() {},
+        },
+      },
+    );
+    const a = request.agent(limoApp);
+    expect(
+      (
+        await a
+          .post('/api/v1/auth/otp/verify')
+          .set('Origin', origin)
+          .send({ mobile: '09123456789', code: '123456', purpose: 'login' })
+      ).status,
+    ).toBe(422);
+    expect(checks).toBe(0);
+    await a
+      .post('/api/v1/auth/otp/request')
+      .set('Origin', origin)
+      .send({ mobile: '09123456789', purpose: 'login' });
+    expect(
+      (
+        await a
+          .post('/api/v1/auth/otp/verify')
+          .set('Origin', origin)
+          .send({ mobile: '09123456789', code: '123456', newPassword: 'password-new-123' })
+      ).status,
+    ).toBe(422);
+    expect(checks).toBe(0);
+    expect(
+      (
+        await a
+          .post('/api/v1/auth/otp/verify')
+          .set('Origin', origin)
+          .send({ mobile: '09123456789', code: '۱۲۳۴۵۶', purpose: 'login' })
+      ).status,
+    ).toBe(200);
+    expect((await a.get('/api/v1/auth/me')).status).toBe(200);
+    expect(
+      (
+        await a
+          .post('/api/v1/auth/otp/verify')
+          .set('Origin', origin)
+          .send({ mobile: '09123456789', code: '123456', purpose: 'login' })
+      ).status,
+    ).toBe(422);
+    expect(checks).toBe(1);
   });
 });

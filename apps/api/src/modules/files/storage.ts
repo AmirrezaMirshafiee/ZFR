@@ -1,3 +1,5 @@
+import { mkdir, writeFile, readFile, rm } from 'node:fs/promises';
+import { resolve, dirname } from 'node:path';
 import {
   S3Client,
   PutObjectCommand,
@@ -9,6 +11,30 @@ import type { Config } from '../../core/config.js';
 import { AppError } from '../../core/errors.js';
 import type { FileStorage } from './routes.js';
 export function createStorage(config: Config): FileStorage {
+  if (config.FILE_STORAGE === 'local') {
+    const root = resolve(config.LOCAL_STORAGE_DIR);
+    const path = (key: string) => {
+      if (!/^(?:avatar|receipt|media|pdf)\/[a-zA-Z0-9-]+\.[a-z]+$/.test(key))
+        throw new Error('INVALID_FILE_KEY');
+      return resolve(root, key);
+    };
+    return {
+      async put(key, body) {
+        const target = path(key);
+        await mkdir(dirname(target), { recursive: true });
+        await writeFile(target, body, { mode: 0o600 });
+      },
+      async read(key) {
+        return readFile(path(key));
+      },
+      async remove(key) {
+        await rm(path(key), { force: true });
+      },
+      async signedUrl() {
+        throw new Error('LOCAL_FILE_REQUIRES_AUTHORIZATION');
+      },
+    };
+  }
   const ready = Boolean(config.S3_ACCESS_KEY && config.S3_SECRET_KEY);
   const client = ready
     ? new S3Client({

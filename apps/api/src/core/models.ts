@@ -48,6 +48,8 @@ export const Otp = model(
   'OtpCode',
   new Schema({
     mobile: { type: String, required: true, unique: true },
+    provider: { type: String, default: 'local' },
+    purpose: { type: String, default: 'reset' },
     userId: { type: Schema.Types.ObjectId, required: true },
     authVersion: { type: Number, required: true },
     codeHash: { type: String, required: true, select: false },
@@ -87,6 +89,6 @@ export const Outbox = model(
       lockedUntil: Date,
       lastError: String,
     },
-    { timestamps: true },
+    { timestamps: true, minimize: false },
   ),
 );

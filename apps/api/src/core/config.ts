@@ -6,11 +6,18 @@ const schema = z
     APP_ORIGIN: z.url().default('http://localhost:3000'),
     MONGODB_URI: z.string().regex(/^mongodb(?:\+srv)?:\/\//),
     SESSION_DAYS: z.coerce.number().int().min(1).max(30).default(7),
+    FILE_STORAGE: z.enum(['s3', 'local']).default('s3'),
+    LOCAL_STORAGE_DIR: z.string().default('.local/files'),
     S3_ENDPOINT: z.union([z.url(), z.literal('')]).optional(),
     S3_REGION: z.string().default('us-east-1'),
     S3_BUCKET: z.string().default('zfr-private'),
     S3_ACCESS_KEY: z.string().optional(),
     S3_SECRET_KEY: z.string().optional(),
+    SMS_PROVIDER: z.enum(['gateway', 'limo']).default('gateway'),
+    SMS_KEY: z.string().optional(),
+    SMS_FOOTER: z.string().max(80).default('تیم ظفر'),
+    SMS_SENDER: z.string().optional(),
+    SMS_PROGRAM_PATTERN: z.string().regex(/^\d*$/).optional(),
     SMS_ENDPOINT: z.union([z.url(), z.literal('')]).optional(),
     SMS_TOKEN: z.string().optional(),
   })
@@ -20,6 +27,12 @@ const schema = z
         code: 'custom',
         path: ['APP_ORIGIN'],
         message: 'Use an origin without path or trailing slash',
+      });
+    if (env.NODE_ENV === 'production' && env.FILE_STORAGE === 'local')
+      ctx.addIssue({
+        code: 'custom',
+        path: ['FILE_STORAGE'],
+        message: 'Use private S3 storage in production',
       });
     if (env.NODE_ENV === 'production' && !env.APP_ORIGIN.startsWith('https://'))
       ctx.addIssue({

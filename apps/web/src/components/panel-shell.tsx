@@ -29,18 +29,18 @@ import { Dialog } from './ui/dialog';
 const coachLinks = [
   { title: 'خانه', icon: LayoutDashboard, href: '/coach' },
   { title: 'شاگردان', icon: Users, href: '/coach/students' },
-  { title: 'بانک حرکات', icon: Dumbbell },
-  { title: 'برنامه‌ها', icon: Layers3 },
-  { title: 'تقویم', icon: CalendarDays },
+  { title: 'بانک حرکات', icon: Dumbbell, href: '/coach/exercises' },
+  { title: 'برنامه‌ها', icon: Layers3, href: '/coach/programs' },
+  { title: 'تقویم', icon: CalendarDays, href: '/coach/calendar' },
   { title: 'پرداخت‌ها', icon: CreditCard },
   { title: 'گزارش‌ها', icon: ChartNoAxesCombined },
-  { title: 'اعلان‌ها', icon: Bell },
+  { title: 'اعلان‌ها', icon: Bell, href: '/coach/notifications' },
   { title: 'حساب من', icon: Settings2, href: '/coach/account' },
 ];
 const studentLinks = [
   { title: 'خانه', icon: House, href: '/student' },
-  { title: 'برنامه', icon: Dumbbell },
-  { title: 'آرشیو', icon: Archive },
+  { title: 'برنامه', icon: Dumbbell, href: '/student/programs' },
+  { title: 'اعلان‌ها', icon: Archive, href: '/student/notifications' },
   { title: 'پرداخت', icon: CreditCard },
   { title: 'من', icon: UserRound, href: '/student/account' },
 ];
@@ -57,7 +57,8 @@ export function PanelShell({
     links = student
       ? studentLinks
       : coachLinks.filter(
-          (link) => session.user.role === 'coach' || link.href !== '/coach/students',
+          (link) =>
+            session.user.role === 'coach' || ['/coach', '/coach/account'].includes(link.href || ''),
         );
   const pathname = usePathname(),
     router = useRouter(),
@@ -83,7 +84,7 @@ export function PanelShell({
             key={title}
             href={href}
             className={
-              pathname === href || (href === '/coach/students' && pathname.startsWith(`${href}/`))
+              pathname === href || (href !== '/coach' && pathname.startsWith(`${href}/`))
                 ? 'selected'
                 : ''
             }

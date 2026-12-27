@@ -5,6 +5,8 @@ import { loadConfig } from './core/config.js';
 import { connectDb } from './core/db.js';
 import { dispatchNext } from './core/jobs/outbox.js';
 import { createSmsAdapter } from './modules/notifications/sms.js';
+import { trainingJobs } from './modules/training/jobs.js';
+import { createStorage } from './modules/files/storage.js';
 const config = loadConfig();
 await connectDb(config.MONGODB_URI);
 const agenda = new Agenda({
@@ -15,9 +17,9 @@ const sms = createSmsAdapter(config);
 agenda.define(
   'outbox.dispatch',
   async () => {
-    await dispatchNext(sms);
+    await dispatchNext(sms, new Date(), trainingJobs(createStorage(config)));
   },
-  { concurrency: 1, lockLifetime: 60000 },
+  { concurrency: 1, lockLifetime: 120000 },
 );
 await agenda.start();
 await agenda.every('10 seconds', 'outbox.dispatch');

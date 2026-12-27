@@ -1,6 +1,7 @@
 'use client';
 import { useId, useState, type ComponentProps, type ReactNode } from 'react';
 import { Eye, EyeOff } from 'lucide-react';
+import { useFieldBinding } from './form';
 import { cn } from '@/lib/utils';
 export function Field({
   label,
@@ -11,6 +12,8 @@ export function Field({
   type,
   ...props
 }: ComponentProps<'input'> & { label: string; hint?: string; error?: string; icon?: ReactNode }) {
+  const { binding, validationError } = useFieldBinding(props);
+  error = error || validationError;
   const id = useId(),
     [visible, setVisible] = useState(false);
   return (
@@ -24,6 +27,15 @@ export function Field({
           aria-invalid={Boolean(error)}
           aria-describedby={hint || error ? `${id}-hint` : undefined}
           {...props}
+          {...binding}
+          onChange={(event) => {
+            void binding.onChange?.(event);
+            props.onChange?.(event);
+          }}
+          onBlur={(event) => {
+            void binding.onBlur?.(event);
+            props.onBlur?.(event);
+          }}
         />
         {type === 'password' && (
           <button

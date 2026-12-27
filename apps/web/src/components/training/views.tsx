@@ -1,0 +1,189 @@
+'use client';
+import Link from 'next/link';
+import { useState } from 'react';
+import { tehranDate, addDays, formatPersianDate, type ProgramVersion } from '@zfr/shared';
+import { Button } from '../ui/button';
+import { ValidatedForm } from '../ui/form';
+import { EmptyState } from '../ui/states';
+import { DateInput, useResource, LoadState, ProgramPreview, FileLink, stateLabel } from './common';
+export function Calendar() {
+  const [from, setFrom] = useState(tehranDate()),
+    [to, setTo] = useState(addDays(tehranDate(), 30)),
+    [range, setRange] = useState({ from, to }),
+    [error, setError] = useState('');
+  const data = useResource<{
+    items: {
+      programId: string;
+      dayTitle: string;
+      title: string;
+      date: string;
+      isRest: boolean;
+      state: string;
+    }[];
+    truncated: boolean;
+  }>(`/calendar?from=${range.from}&to=${range.to}`);
+  const dates = Array.from(new Set(data.data?.items.map((i) => i.date))).sort();
+  return (
+    <>
+      <div className="page-heading">
+        <div>
+          <span className="eyebrow">نمای جلسات</span>
+          <h1>تقویم تمرین</h1>
+          <p className="muted">
+            جلسه‌هایی که در برنامه‌ساز تاریخ مشخص دارند، اینجا نمایش داده می‌شوند.
+          </p>
+        </div>
+      </div>
+      <ValidatedForm
+        className="card training-filters"
+        onSubmit={() => {
+          if (!from || !to || to < from || (Date.parse(to) - Date.parse(from)) / 86400000 > 93) {
+            setError('بازه معتبر تا ۹۳ روز انتخاب کنید.');
+            return;
+          }
+          setRange({ from, to });
+          setError('');
+        }}
+      >
+        <DateInput name="from" label="از تاریخ" value={from} onChange={setFrom} />
+        <DateInput name="to" label="تا تاریخ" value={to} onChange={setTo} />
+        <Button type="submit">نمایش تقویم</Button>
+      </ValidatedForm>
+      {error && (
+        <p role="alert" className="form-error">
+          {error}
+        </p>
+      )}
+      {!data.data ? (
+        <LoadState error={data.error} reload={data.reload} />
+      ) : (
+        <>
+          {data.data.truncated && (
+            <p className="form-error">نتایج زیاد است؛ بازه کوتاه‌تری انتخاب کنید.</p>
+          )}
+          {dates.length ? (
+            <div className="calendar-agenda">
+              {dates.map((date) => (
+                <section className="card" key={date}>
+                  <h2>{formatPersianDate(date)}</h2>
+                  {data
+                    .data!.items.filter((i) => i.date === date)
+                    .map((i, n) => (
+                      <Link
+                        className="calendar-event"
+                        key={`${i.programId}-${n}`}
+                        href={`/coach/programs/${i.programId}`}
+                      >
+                        <b>{i.dayTitle}</b>
+                        <span>{i.title}</span>
+                        <small>{i.isRest ? 'استراحت' : stateLabel(i.state)}</small>
+                      </Link>
+                    ))}
+                </section>
+              ))}
+            </div>
+          ) : (
+            <EmptyState title="جلسه‌ای در این بازه ثبت نشده">
+              برای هر روز تمرین، تاریخ جلسه را در برنامه‌ساز وارد کنید.
+            </EmptyState>
+          )}
+        </>
+      )}
+    </>
+  );
+}
+export function StudentPrograms() {
+  const r = useResource<{ items: ProgramVersion[] }>('/me/programs');
+  return (
+    <>
+      <div className="page-heading">
+        <div>
+          <span className="eyebrow">مسیر قوی‌تر شدن</span>
+          <h1>برنامه‌های من</h1>
+          <p className="muted">نسخه‌هایی که دسترسی آن‌ها برای شما ثبت شده است.</p>
+        </div>
+      </div>
+      {!r.data ? (
+        <LoadState error={r.error} reload={r.reload} />
+      ) : r.data.items.length ? (
+        <div className="program-grid">
+          {r.data.items.map((v) => (
+            <Link className="card program-card" href={`/student/programs/${v.id}`} key={v.id}>
+              <span className="badge blue">
+                نسخه {v.number} · {stateLabel(v.status)}
+              </span>
+              <h2>{v.snapshot.title}</h2>
+              <p>{v.snapshot.goal}</p>
+              <small>
+                {formatPersianDate(v.snapshot.startDate)} تا {formatPersianDate(v.snapshot.endDate)}
+              </small>
+            </Link>
+          ))}
+        </div>
+      ) : (
+        <EmptyState title="هنوز برنامه‌ای در دسترس نیست">
+          پس از انتشار برنامه و ثبت دسترسی دوره توسط مربی، برنامه اینجا نمایش داده می‌شود.
+        </EmptyState>
+      )}
+    </>
+  );
+}
+export function StudentVersion({ id }: { id: string }) {
+  const r = useResource<ProgramVersion>(`/me/versions/${id}`);
+  if (!r.data) return <LoadState error={r.error} reload={r.reload} />;
+  return (
+    <section className="card">
+      <div className="section-heading">
+        <span className="badge blue">
+          نسخه {r.data.number} · {r.data.coachName}
+        </span>
+        {r.data.pdfFileId ? (
+          <FileLink id={r.data.pdfFileId} label="دریافت PDF" />
+        ) : (
+          <Button variant="ghost" onClick={r.reload}>
+            {r.data.pdfStatus === 'failed' ? 'PDF فعلاً در دسترس نیست' : 'PDF در حال آماده‌سازی'} ·
+            تازه‌سازی
+          </Button>
+        )}
+      </div>
+      <ProgramPreview program={r.data.snapshot} />
+      <Link href="/student/programs" className="text-link">
+        همه برنامه‌ها
+      </Link>
+    </section>
+  );
+}
+export function Notifications() {
+  const r = useResource<{
+    items: { id: string; type: string; message: string; createdAt: string }[];
+  }>('/notifications');
+  return (
+    <>
+      <div className="page-heading">
+        <h1>اعلان‌ها</h1>
+        <Button variant="secondary" onClick={r.reload}>
+          تازه‌سازی
+        </Button>
+      </div>
+      {!r.data ? (
+        <LoadState error={r.error} reload={r.reload} />
+      ) : r.data.items.length ? (
+        r.data.items.map((n) => (
+          <article className="card notification-card" key={n.id}>
+            <span className="badge blue">
+              {n.type.endsWith('.failed') ? 'نیاز به بررسی' : 'برنامه تازه'}
+            </span>
+            <p>{n.message}</p>
+            <small>
+              {new Date(n.createdAt).toLocaleString('fa-IR', { timeZone: 'Asia/Tehran' })}
+            </small>
+          </article>
+        ))
+      ) : (
+        <EmptyState title="اعلان تازه‌ای ندارید">
+          انتشار برنامه و وضعیت فایل‌ها در این بخش اطلاع داده می‌شود.
+        </EmptyState>
+      )}
+    </>
+  );
+}

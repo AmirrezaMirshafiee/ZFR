@@ -93,3 +93,19 @@ test('temporary passwords must be changed before opening the student panel', asy
   await expect(page).toHaveURL(/\/student$/);
   await expect(page.getByRole('heading', { name: 'منتظر شروع تمرین' })).toBeVisible();
 });
+
+test('SMS login validates mobile and shows provider unavailability without losing the form', async ({
+  page,
+}, info) => {
+  await page.goto('/login/otp');
+  await expect(page.getByLabel('شماره موبایل')).toBeEnabled();
+  await page.getByLabel('شماره موبایل').fill('0912');
+  await page.getByRole('button', { name: 'دریافت کد ورود' }).click();
+  await expect(page.getByLabel('شماره موبایل')).toHaveAttribute('aria-invalid', 'true');
+  await page
+    .getByLabel('شماره موبایل')
+    .fill(info.project.name === 'desktop' ? '09120000991' : '09120000992');
+  await page.getByRole('button', { name: 'دریافت کد ورود' }).click();
+  await expect(page.getByRole('main').getByRole('alert')).toContainText('هنوز فعال نیست');
+  await expect(page.getByRole('button', { name: 'دریافت کد ورود' })).toBeEnabled();
+});

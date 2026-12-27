@@ -1,3 +1,8 @@
+import {
+  trainingRouter,
+  studentTrainingRouter,
+  notificationRouter,
+} from './modules/training/routes.js';
 import express from 'express';
 import cookieParser from 'cookie-parser';
 import helmet from 'helmet';
@@ -50,10 +55,13 @@ export function createApp(
     }
   });
   app.use(originGuard(config));
-  app.use(express.json({ limit: '32kb' }));
+  app.use(express.json({ limit: '512kb' }));
   app.use(cookieParser());
   app.use('/api/v1/auth', authRouter(config, overrides.sms ?? createSmsAdapter(config)));
   app.use('/api/v1', authenticate, passwordChanged);
+  app.use('/api/v1', trainingRouter());
+  app.use('/api/v1/me', studentTrainingRouter());
+  app.use('/api/v1/notifications', notificationRouter());
   app.use('/api/v1/files', fileRouter(overrides.storage ?? createStorage(config)));
   app.use('/api/v1/students', studentsRouter());
   app.use('/api/v1/me/profile', selfProfileRouter());

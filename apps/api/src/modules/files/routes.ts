@@ -1,3 +1,4 @@
+import { AccessGrant, Version } from '../training/models.js';
 import { Router } from 'express';
 import multer from 'multer';
 import { fileTypeFromBuffer } from 'file-type';
@@ -8,6 +9,7 @@ import { PrivateFile, User, Audit } from '../../core/models.js';
 import { AppError } from '../../core/errors.js';
 import { csrf, principal, limitIp } from '../../core/security.js';
 export interface FileStorage {
+  read?(key: string): Promise<Buffer>;
   put(key: string, body: Buffer, mime: string): Promise<void>;
   remove(key: string): Promise<void>;
   signedUrl(key: string, mime: string): Promise<string>;
@@ -90,21 +92,48 @@ export function fileRouter(storage: FileStorage) {
       throw error;
     }
   });
-  router.get('/:id/url', limitIp('download', 60, 60000), async (req, res) => {
+  router.get(['/:id/url', '/:id/content'], limitIp('download', 60, 60000), async (req, res) => {
     const parsed = objectId.safeParse(req.params.id);
     if (!parsed.success) throw new AppError(404, 'NOT_FOUND', 'فایل پیدا نشد.');
     const user = principal(req).user;
     if (user.role === 'assistant' && !user.permissions.includes('files:read'))
       throw new AppError(403, 'FORBIDDEN', 'اجازه دریافت فایل ندارید.');
-    // Published program PDFs will use accessGrants in phase 4; ownership alone never opens them.
-    const file = await PrivateFile.findOne({
-      _id: parsed.data,
-      ...(user.role === 'student'
-        ? { ownerStudentId: user.id, kind: { $in: ['receipt', 'avatar'] } }
-        : {}),
-    });
+    const file = await PrivateFile.findById(parsed.data);
     if (!file) throw new AppError(404, 'NOT_FOUND', 'فایل پیدا نشد.');
-    const url = await storage.signedUrl(file.key, file.mime);
+    if (user.role === 'student') {
+      let allowed = false;
+      if (['avatar', 'receipt'].includes(file.kind))
+        allowed = String(file.ownerStudentId) === user.id;
+      else {
+        const grants = await AccessGrant.find({ studentId: user.id });
+        allowed = Boolean(
+          await Version.exists({
+            _id: { $in: grants.map((g) => g.versionId) },
+            studentId: user.id,
+            ...(file.kind === 'pdf'
+              ? { pdfFileId: file._id }
+              : { 'snapshot.days.items.mediaIds': String(file._id) }),
+          }),
+        );
+      }
+      if (!allowed) throw new AppError(404, 'NOT_FOUND', 'فایل پیدا نشد.');
+    }
+    if (req.path.endsWith('/content')) {
+      if (!storage.read) throw new AppError(404, 'NOT_FOUND', 'فایل پیدا نشد.');
+      const body = await storage.read(file.key);
+      await Audit.create({ actorId: user.id, action: 'file.download', target: String(file._id) });
+      res
+        .set('Content-Type', file.mime)
+        .set(
+          'Content-Disposition',
+          `attachment; filename="${file._id}.${file.mime === 'application/pdf' ? 'pdf' : 'webp'}"`,
+        )
+        .send(body);
+      return;
+    }
+    const url = storage.read
+      ? `/api/v1/files/${file._id}/content`
+      : await storage.signedUrl(file.key, file.mime);
     await Audit.create({ actorId: user.id, action: 'file.download', target: String(file._id) });
     res.json({ url, expiresIn: 300 });
   });

@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import mongoose from 'mongoose';
+import { z } from 'zod';
 import { randomInt, randomUUID } from 'node:crypto';
 import { loginSchema, changePasswordSchema, otpRequestSchema, otpVerifySchema } from '@zfr/shared';
 import type { Config } from '../../core/config.js';
@@ -87,7 +88,9 @@ export function authRouter(config: Config, sms: SmsAdapter) {
     },
   );
   router.post('/otp/request', limitIp('otp-request', 10, 900000), async (req, res) => {
-    const { mobile } = otpRequestSchema.parse(req.body);
+    const { mobile, purpose } = otpRequestSchema
+      .extend({ purpose: z.enum(['reset', 'login']).default('reset') })
+      .parse(req.body);
     await consumeLimit(`otp-mobile:${mobile}`, 3, 900000);
     if (!sms.available)
       throw new AppError(
@@ -107,6 +110,8 @@ export function authRouter(config: Config, sms: SmsAdapter) {
           userId: user._id,
           authVersion: user.authVersion,
           codeHash,
+          purpose,
+          provider: sms.requestCode ? 'limo' : 'local',
           expiresAt: new Date(Date.now() + 120000),
           attempts: 0,
           requestedAt: new Date(),
@@ -114,12 +119,14 @@ export function authRouter(config: Config, sms: SmsAdapter) {
         { upsert: true },
       );
       try {
-        await sms.send({
-          mobile,
-          template: 'password-reset',
-          parameters: { code },
-          idempotencyKey: requestId,
-        });
+        if (sms.requestCode) await sms.requestCode(mobile);
+        else
+          await sms.send({
+            mobile,
+            template: 'password-reset',
+            parameters: { code },
+            idempotencyKey: requestId,
+          });
       } catch {
         await Otp.deleteOne({ mobile, codeHash });
         req.log.warn({ event: 'otp.delivery-failed' }, 'SMS delivery failed');
@@ -131,16 +138,36 @@ export function authRouter(config: Config, sms: SmsAdapter) {
     });
   });
   router.post('/otp/verify', limitIp('otp-verify', 20, 900000), async (req, res) => {
-    const body = otpVerifySchema.parse(req.body);
+    const login = req.body?.purpose === 'login';
+    const body = login
+      ? otpVerifySchema
+          .omit({ newPassword: true })
+          .extend({ purpose: z.literal('login') })
+          .parse(req.body)
+      : otpVerifySchema.parse(req.body);
     await consumeLimit(`otp-verify-mobile:${body.mobile}`, 10, 900000);
     const otp = await Otp.findOneAndUpdate(
-      { mobile: body.mobile, expiresAt: { $gt: new Date() }, attempts: { $lt: 5 } },
+      {
+        mobile: body.mobile,
+        purpose: login ? 'login' : 'reset',
+        expiresAt: { $gt: new Date() },
+        attempts: { $lt: 5 },
+      },
       { $inc: { attempts: 1 } },
       { returnDocument: 'after' },
     ).select('+codeHash');
-    const valid = await verifyPassword(otp?.codeHash ?? (await dummyHash), body.code);
+    let valid = false;
+    try {
+      valid =
+        otp?.provider === 'limo'
+          ? Boolean(await sms.verifyCode?.(body.mobile, body.code))
+          : await verifyPassword(otp?.codeHash ?? (await dummyHash), body.code);
+    } catch {
+      throw new AppError(503, 'SMS_UNAVAILABLE', 'سرویس تأیید پیامک در دسترس نیست.');
+    }
     if (!otp || !valid) throw new AppError(422, 'INVALID_OTP', 'کد نادرست یا منقضی شده است.');
-    const passwordHash = await hashPassword(body.newPassword);
+    const passwordHash = 'newPassword' in body ? await hashPassword(body.newPassword) : undefined;
+    let loggedIn: InstanceType<typeof User> | null = null;
     await mongoose.connection.transaction(async (session) => {
       const consumed = await Otp.deleteOne(
         { _id: otp._id, codeHash: otp.codeHash, expiresAt: { $gt: new Date() } },
@@ -156,16 +183,29 @@ export function authRouter(config: Config, sms: SmsAdapter) {
           status: 'active',
           archivedAt: null,
         },
-        { $set: { passwordHash, mustChangePassword: false }, $inc: { authVersion: 1 } },
-        { session },
+        login
+          ? { $set: { updatedAt: new Date() } }
+          : { $set: { passwordHash, mustChangePassword: false }, $inc: { authVersion: 1 } },
+        { session, returnDocument: 'after' },
       );
       if (!user) throw new AppError(422, 'INVALID_OTP', 'کد نادرست یا منقضی شده است.');
-      await Session.deleteMany({ userId: user._id }, { session });
+      loggedIn = user;
+      if (!login) await Session.deleteMany({ userId: user._id }, { session });
       await Audit.create(
-        [{ actorId: user._id, action: 'auth.password-reset', target: String(user._id) }],
+        [
+          {
+            actorId: user._id,
+            action: login ? 'auth.otp-login' : 'auth.password-reset',
+            target: String(user._id),
+          },
+        ],
         { session },
       );
     });
+    if (login && loggedIn) {
+      res.json(await issueSession(res, loggedIn, config));
+      return;
+    }
     clearSessionCookie(res, config);
     res.json({ message: 'رمز تغییر کرد. با رمز جدید وارد شوید.' });
   });

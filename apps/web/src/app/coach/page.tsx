@@ -81,6 +81,10 @@ export default async function CoachPage() {
               <Link className="badge blue" href="/coach/students">
                 مشاهده شاگردان <ArrowUpLeft size={14} />
               </Link>
+            ) : title === 'برنامه‌های تمرینی' && user.role === 'coach' ? (
+              <Link className="badge blue" href="/coach/programs">
+                مشاهده برنامه‌ها <ArrowUpLeft size={14} />
+              </Link>
             ) : (
               <span className="badge">به‌زودی</span>
             )}

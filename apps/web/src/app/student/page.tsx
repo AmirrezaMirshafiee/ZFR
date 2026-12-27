@@ -1,10 +1,14 @@
 import Image from 'next/image';
 import { ShieldCheck } from 'lucide-react';
-import { requireSession } from '@/lib/auth';
+import Link from 'next/link';
+import type { ProgramVersion } from '@zfr/shared';
+import { Button } from '@/components/ui/button';
+import { requireSession, serverApi } from '@/lib/auth';
 import { EmptyState } from '@/components/ui/states';
 export const metadata = { title: 'خانه شاگرد' };
 export default async function StudentPage() {
   const { user } = await requireSession('student');
+  const { items } = await serverApi<{ items: ProgramVersion[] }>('/me/programs');
   return (
     <>
       <div className="page-heading">
@@ -41,10 +45,27 @@ export default async function StudentPage() {
             <ShieldCheck size={20} />
           </span>
         </div>
-        <EmptyState title="منتظر شروع تمرین">
-          برنامه‌ای برای نمایش در دسترس نیست. برای برنامه تمرینی و وضعیت دوره با مربی خود در ارتباط
-          باشید.
-        </EmptyState>
+        {items.length ? (
+          <>
+            <h3>{items[0]!.snapshot.title}</h3>
+            <p className="muted">
+              نسخه {items[0]!.number} · {items[0]!.coachName}
+            </p>
+            <Button asChild variant="accent">
+              <Link href={`/student/programs/${items[0]!.id}`}>مشاهده برنامه</Link>
+            </Button>
+          </>
+        ) : (
+          <EmptyState title="منتظر شروع تمرین">
+            برنامه‌ای برای نمایش در دسترس نیست. برای برنامه تمرینی و وضعیت دوره با مربی خود در
+            ارتباط باشید.
+          </EmptyState>
+        )}
+        <p>
+          <Link className="text-link" href="/student/programs">
+            همه برنامه‌ها و نسخه‌های قبلی
+          </Link>
+        </p>
       </section>
       <div className="student-note">
         <span className="orange">●</span>

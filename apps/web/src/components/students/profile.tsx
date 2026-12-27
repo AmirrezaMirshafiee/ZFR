@@ -1,4 +1,6 @@
 'use client';
+import { Skeleton } from '../ui/states';
+import { ValidatedForm } from '../ui/form';
 import { useEffect, useState, useRef, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
@@ -187,7 +189,7 @@ function PrivateNotes({
           <p>این یادداشت‌ها فقط برای مربی قابل مشاهده‌اند.</p>
         </div>
         {!archived && (
-          <form method="post" onSubmit={submit} className="note-form">
+          <ValidatedForm method="post" onSubmit={submit} className="note-form">
             <TextAreaField
               label="یادداشت تازه"
               name="text"
@@ -199,7 +201,7 @@ function PrivateNotes({
             <Button type="submit" disabled={busy}>
               {busy ? 'ذخیره…' : 'ذخیره یادداشت'}
             </Button>
-          </form>
+          </ValidatedForm>
         )}
         {error && (
           <div className="form-error" role="alert">
@@ -212,7 +214,7 @@ function PrivateNotes({
       </div>
       <div className="notes-list">
         {!data ? (
-          <p className="muted">در حال دریافت یادداشت‌ها…</p>
+          <Skeleton />
         ) : data.items.length ? (
           data.items.map((note) => (
             <article className="coach-note" key={note.id}>

@@ -32,7 +32,7 @@ export const otpVerifySchema = z.object({
   code: z
     .string()
     .transform(latinDigits)
-    .pipe(z.string().regex(/^\d{5}$/)),
+    .pipe(z.string().regex(/^\d{4,8}$/)),
   newPassword: passwordSchema,
 });
 export const roles = ['coach', 'assistant', 'student'] as const;

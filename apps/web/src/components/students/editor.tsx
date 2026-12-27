@@ -13,6 +13,7 @@ import {
   type Student,
   type StudentCredentials,
 } from '@zfr/shared';
+import { ValidatedForm, useFieldBinding } from '../ui/form';
 import { api, ApiError } from '@/lib/api';
 import { Field } from '../ui/field';
 import { JalaliDateField } from '../ui/jalali-date-field';
@@ -24,21 +25,53 @@ export function SelectField({
   ...props
 }: ComponentProps<'select'> & { label: string }) {
   const id = useId();
+  const { binding, validationError } = useFieldBinding(props);
   return (
     <div className="field">
       <label htmlFor={id}>{label}</label>
-      <select id={id} className="select-input" {...props}>
+      <select
+        id={id}
+        className="select-input"
+        {...props}
+        {...binding}
+        onChange={(e) => {
+          void binding.onChange?.(e);
+          props.onChange?.(e);
+        }}
+        aria-invalid={Boolean(validationError)}
+      >
         {children}
       </select>
+      {validationError && (
+        <span className="error-text" role="alert">
+          {validationError}
+        </span>
+      )}
     </div>
   );
 }
 export function TextAreaField({ label, ...props }: ComponentProps<'textarea'> & { label: string }) {
   const id = useId();
+  const { binding, validationError } = useFieldBinding(props);
   return (
     <div className="field span-2">
       <label htmlFor={id}>{label}</label>
-      <textarea className="select-input" id={id} {...props} />
+      <textarea
+        className="select-input"
+        id={id}
+        {...props}
+        {...binding}
+        onChange={(e) => {
+          void binding.onChange?.(e);
+          props.onChange?.(e);
+        }}
+        aria-invalid={Boolean(validationError)}
+      />
+      {validationError && (
+        <span className="error-text" role="alert">
+          {validationError}
+        </span>
+      )}
     </div>
   );
 }
@@ -185,7 +218,7 @@ export function StudentEditor({
   }
   if (credentials) return <CredentialTicket credentials={credentials} />;
   return (
-    <form method="post" onSubmit={submit} className="student-form">
+    <ValidatedForm method="post" onSubmit={submit} className="student-form">
       <fieldset disabled={!ready || busy}>
         <div className="form-grid">
           <Field
@@ -299,6 +332,6 @@ export function StudentEditor({
           )}
         </div>
       </fieldset>
-    </form>
+    </ValidatedForm>
   );
 }

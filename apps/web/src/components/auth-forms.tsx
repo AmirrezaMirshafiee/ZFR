@@ -1,4 +1,5 @@
 'use client';
+import { ValidatedForm } from './ui/form';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState, useSyncExternalStore, type FormEvent } from 'react';
@@ -66,7 +67,7 @@ export function LoginForm() {
     }
   }
   return (
-    <form method="post" onSubmit={submit} className="auth-form">
+    <ValidatedForm method="post" onSubmit={submit} className="auth-form">
       <fieldset disabled={!ready || busy}>
         <Field
           label="شماره موبایل"
@@ -103,11 +104,14 @@ export function LoginForm() {
             </>
           )}
         </Button>
+        <Link href="/login/otp" className="text-link">
+          ورود با کد پیامکی
+        </Link>
         <Link href="/forgot-password" className="forgot-link">
           رمز را فراموش کرده‌ام
         </Link>
       </fieldset>
-    </form>
+    </ValidatedForm>
   );
 }
 function PasswordMeter({ password }: { password: string }) {
@@ -176,7 +180,7 @@ export function ChangePasswordForm({ session }: { session: AuthResponse }) {
     }
   }
   return (
-    <form method="post" className="auth-form" onSubmit={submit}>
+    <ValidatedForm method="post" className="auth-form" onSubmit={submit}>
       <fieldset disabled={!ready || busy}>
         <PasswordMeter password={password} />
         <Field
@@ -213,7 +217,7 @@ export function ChangePasswordForm({ session }: { session: AuthResponse }) {
           <ArrowLeft size={20} />
         </Button>
       </fieldset>
-    </form>
+    </ValidatedForm>
   );
 }
 export function ForgotPasswordForm() {
@@ -269,7 +273,7 @@ export function ForgotPasswordForm() {
       </div>
     );
   return (
-    <form method="post" className="auth-form" onSubmit={submit}>
+    <ValidatedForm method="post" className="auth-form" onSubmit={submit}>
       <fieldset disabled={!ready || busy}>
         {step === 'mobile' ? (
           <Field
@@ -297,8 +301,8 @@ export function ForgotPasswordForm() {
               inputMode="numeric"
               dir="ltr"
               autoComplete="one-time-code"
-              minLength={5}
-              maxLength={5}
+              minLength={4}
+              maxLength={8}
               required
             />
             <Field
@@ -343,6 +347,83 @@ export function ForgotPasswordForm() {
           بازگشت به ورود
         </Link>
       </fieldset>
-    </form>
+    </ValidatedForm>
+  );
+}
+
+export function OtpLoginForm() {
+  const router = useRouter(),
+    ready = useHydrated();
+  const [mobile, setMobile] = useState(''),
+    [step, setStep] = useState(false),
+    [busy, setBusy] = useState(false),
+    [error, setError] = useState('');
+  return (
+    <ValidatedForm
+      className="auth-form"
+      method="post"
+      onSubmit={async (e) => {
+        const code = String(new FormData(e.currentTarget).get('code') || '');
+        setError('');
+        setBusy(true);
+        try {
+          if (!step) {
+            await api('/auth/otp/request', { method: 'POST', body: { mobile, purpose: 'login' } });
+            setStep(true);
+          } else {
+            const s = await api<AuthResponse>('/auth/otp/verify', {
+              method: 'POST',
+              body: { mobile, code, purpose: 'login' },
+            });
+            router.replace(destination(s));
+            router.refresh();
+          }
+        } catch (e) {
+          setError(messageOf(e));
+        } finally {
+          setBusy(false);
+        }
+      }}
+    >
+      <fieldset disabled={busy || !ready}>
+        {step ? (
+          <>
+            <p className="muted">
+              اگر حساب فعالی با این شماره دارید، کد ارسال می‌شود. اعتبار کد ۲ دقیقه است.
+            </p>
+            <Field
+              label="کد پیامکی"
+              name="code"
+              required
+              inputMode="numeric"
+              autoComplete="one-time-code"
+              dir="ltr"
+              minLength={4}
+              maxLength={8}
+            />
+            <Button type="button" variant="ghost" onClick={() => setStep(false)}>
+              ویرایش شماره یا دریافت دوباره
+            </Button>
+          </>
+        ) : (
+          <Field
+            label="شماره موبایل"
+            name="mobile"
+            required
+            type="tel"
+            dir="ltr"
+            value={mobile}
+            onChange={(e) => setMobile(e.target.value)}
+          />
+        )}
+        <ErrorMessage message={error} />
+        <Button type="submit" variant="accent" loading={busy}>
+          {step ? 'تأیید و ورود' : 'دریافت کد ورود'}
+        </Button>
+        <Link href="/login" className="text-link">
+          ورود با رمز عبور
+        </Link>
+      </fieldset>
+    </ValidatedForm>
   );
 }

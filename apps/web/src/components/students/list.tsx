@@ -1,4 +1,5 @@
 'use client';
+import { ValidatedForm } from '../ui/form';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useTransition, type FormEvent } from 'react';
@@ -48,7 +49,7 @@ export function StudentsList({
         </Button>
       </div>
       <section className="card students-card" aria-busy={pending}>
-        <form
+        <ValidatedForm
           onSubmit={search}
           method="get"
           action="/coach/students"
@@ -77,7 +78,7 @@ export function StudentsList({
           <Button type="submit" variant="secondary" disabled={pending}>
             {pending ? 'جست‌وجو…' : 'اعمال فیلتر'}
           </Button>
-        </form>
+        </ValidatedForm>
         <div className="section-heading">
           <h2>
             <Users size={18} /> فهرست شاگردان
