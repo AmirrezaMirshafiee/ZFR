@@ -30,6 +30,14 @@ test('coach builds, sorts, autosaves and publishes two immutable program version
   await page.getByRole('button', { name: 'ساخت پیش‌نویس' }).click();
   await expect(page).toHaveURL(/\/coach\/programs\/[a-f0-9]+$/);
   const url = page.url();
+  const start = page.getByLabel('شروع دوره', { exact: true });
+  const originalDate = await start.inputValue();
+  await start.fill('۱۴۰۵/۱۳/۴۰');
+  await expect(start).toHaveAttribute('aria-invalid', 'true');
+  await expect(page.getByText('تاریخ شمسی معتبر وارد کنید.', { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'آماده انتشار', exact: true })).toBeDisabled();
+  await start.fill(originalDate);
+  await expect(start).toHaveAttribute('aria-invalid', 'false');
   await page.getByRole('button', { name: `پرس آزمایشی ${info.project.name}` }).click();
   await page.getByRole('button', { name: `پرس آزمایشی ${info.project.name}` }).click();
   await expect(page.locator('.training-item')).toHaveCount(2);

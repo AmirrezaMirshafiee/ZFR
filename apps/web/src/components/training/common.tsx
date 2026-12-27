@@ -76,7 +76,13 @@ export function DateInput({
   onChange: (v: string) => void;
   required?: boolean;
 }) {
-  const [text, setText] = useState(toJalaliInput(value || null)),
+  const [text, setText] = useState(() => {
+      try {
+        return toJalaliInput(value || null);
+      } catch {
+        return '';
+      }
+    }),
     [error, setError] = useState('');
   return (
     <Field

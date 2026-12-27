@@ -85,7 +85,11 @@ export function useFieldBinding(props: {
         return /^\d{4,8}$/.test(latinDigits(value)) || 'کد پیامکی ۴ تا ۸ رقم است.';
       if (name === 'confirmPassword')
         return value === form.getValues('newPassword') || 'تکرار رمز یکسان نیست.';
-      if (name === 'birthDate') {
+      if (
+        name === 'birthDate' ||
+        ['start', 'end', 'startDate', 'endDate', 'from', 'to'].includes(name) ||
+        name.startsWith('date-')
+      ) {
         try {
           fromJalaliInput(value);
           return true;
