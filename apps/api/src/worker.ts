@@ -1,3 +1,5 @@
+import { scheduleReminders } from './modules/billing/reminders.js';
+import { TIME_ZONE } from '@zfr/shared';
 import { Agenda } from 'agenda';
 import { MongoBackend } from '@agendajs/mongo-backend';
 import mongoose from 'mongoose';
@@ -21,7 +23,18 @@ agenda.define(
   },
   { concurrency: 1, lockLifetime: 120000 },
 );
+agenda.define(
+  'billing.reminders',
+  async () => {
+    await scheduleReminders();
+  },
+  { concurrency: 1 },
+);
 await agenda.start();
+await agenda.every('0 9 * * *', 'billing.reminders', undefined, {
+  timezone: TIME_ZONE,
+  skipImmediate: true,
+});
 await agenda.every('10 seconds', 'outbox.dispatch');
 for (const signal of ['SIGINT', 'SIGTERM'] as const)
   process.on(signal, () => {

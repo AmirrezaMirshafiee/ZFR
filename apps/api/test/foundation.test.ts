@@ -1,3 +1,7 @@
+import { Delivery } from '../src/modules/notifications/delivery';
+import { addDays, tehranDate } from '@zfr/shared';
+import { PaymentModel } from '../src/modules/billing/models';
+import { scheduleReminders } from '../src/modules/billing/reminders';
 import { Version, AccessGrant, BillingPeriod, Notification } from '../src/modules/training/models';
 import { generateVersionPdf } from '../src/modules/training/pdf';
 import { trainingJobs } from '../src/modules/training/jobs';
@@ -1199,6 +1203,7 @@ describe('training phase 4', () => {
     await jobs.handle('training.published', { versionId: result.version.id });
     expect(await Notification.countDocuments({ userId: f.student._id })).toBe(1);
     expect(await Outbox.countDocuments({ event: 'sms.notification' })).toBe(1);
+    expect(await Delivery.countDocuments()).toBe(1);
     await jobs.failed('pdf.generate', { versionId: result.version.id });
     await jobs.failed('pdf.generate', { versionId: result.version.id });
     expect((await Version.findById(result.version.id))!.pdfStatus).toBe('failed');
@@ -1405,4 +1410,253 @@ describe('defensive request boundaries', () => {
     expect(await PrivateFile.countDocuments()).toBe(0);
     expect(objects.size).toBe(0);
   });
+});
+
+describe('phase 5 payments and membership', () => {
+  async function setup() {
+    const coach = await user('coach'),
+      student = await user('student', { mobile: '09123456002' });
+    await StudentProfile.create({
+      userId: student._id,
+      name: student.name,
+      searchName: student.name,
+      type: 'online',
+    });
+    const id = String(student._id);
+    const c = request.agent(app),
+      s = request.agent(app);
+    const coachLogin = await login(c),
+      studentLogin = await login(s, student.mobile);
+    const headers = (auth: typeof coachLogin) => ({
+      Origin: origin,
+      'X-ZFR-CSRF': auth.body.csrfToken,
+    });
+    const post = (path: string, body: object = {}) =>
+      c
+        .post('/api/v1' + path)
+        .set(headers(coachLogin))
+        .send(body);
+    const card = { number: '4111111111111111', bank: 'بانک تست', holder: 'مربی تست' };
+    const settings = (revision: number, defaultFee: number) =>
+      c.put('/api/v1/settings').set(headers(coachLogin)).send({ revision, defaultFee, card });
+    expect((await settings(0, 2000000)).status).toBe(200);
+    const info = () => s.get('/api/v1/me/membership');
+    const receipt = async (amount = 2000000, override: object = {}) => {
+      const file = await PrivateFile.create({
+        key: 'receipt/' + crypto.randomUUID(),
+        kind: 'receipt',
+        ownerStudentId: id,
+        uploadedBy: id,
+        mime: 'image/webp',
+        size: 80,
+      });
+      return s
+        .post('/api/v1/me/payments')
+        .set(headers(studentLogin))
+        .send({
+          amount,
+          months: 1,
+          expectedFee: 2000000,
+          settingsRevision: 1,
+          paidAt: tehranDate(),
+          receiptFileId: String(file._id),
+          trackingNo: '۱۲۳۴',
+          ...override,
+        });
+    };
+    return { id, c, s, post, receipt, info, settings, student, coach };
+  }
+  it('does not open access on receipt or rejection, checks ownership and forbids duplicate pending payments', async () => {
+    const f = await setup();
+    expect((await f.s.get('/api/v1/payments')).status).toBe(403);
+    expect((await f.s.get('/api/v1/settings')).status).toBe(403);
+    expect((await f.s.post('/api/v1/me/payments').set('Origin', origin).send({})).status).toBe(403);
+    const other = await user('student', { mobile: '09123456005' });
+    const foreign = await PrivateFile.create({
+      ownerStudentId: other._id,
+      uploadedBy: other._id,
+      key: 'receipt/other',
+      kind: 'receipt',
+      mime: 'image/webp',
+      size: 120,
+    });
+    expect((await f.receipt(2000000, { receiptFileId: String(foreign._id) })).status).toBe(404);
+    expect((await f.receipt(2000000, { status: 'approved' })).status).toBe(422);
+    const [a, b] = await Promise.all([f.receipt(), f.receipt()]);
+    expect([a.status, b.status].sort()).toEqual([201, 409]);
+    expect((a.status === 409 ? a : b).body.error.code).toBe('PENDING_EXISTS');
+    expect((await f.info()).body).toMatchObject({ pending: true, status: 'none' });
+    const path = '/payments/' + (a.status === 201 ? a : b).body.id;
+    expect((await f.post(path + '/reject')).status).toBe(422);
+    expect((await f.post(path + '/reject', { reason: 'رسید خوانا نیست' })).status).toBe(200);
+    expect((await f.post(path + '/approve')).status).toBe(409);
+    expect(await BillingPeriod.countDocuments()).toBe(0);
+    expect(await AccessGrant.countDocuments()).toBe(0);
+    expect((await f.receipt()).status).toBe(201);
+    expect((await f.c.get('/api/v1/payments?status=pending')).body.items[0].duplicateTracking).toBe(
+      true,
+    );
+    const outsider = request.agent(app);
+    await login(outsider, other.mobile);
+    expect((await outsider.get('/api/v1/me/payments')).body.total).toBe(0);
+  });
+  it('captures the original fee and grants only the current relevant version once under concurrent approval', async () => {
+    const f = await setup();
+    const assignmentId = new mongoose.Types.ObjectId();
+    const make = (number: number, status: string, endDate: string) =>
+      Version.create({ assignmentId, studentId: f.id, number, status, snapshot: { endDate } });
+    await make(1, 'superseded', '2099-01-01');
+    const latest = await make(2, 'published', '2099-01-01');
+    await Version.create({
+      assignmentId: new mongoose.Types.ObjectId(),
+      studentId: f.id,
+      number: 1,
+      snapshot: { endDate: '2020-01-01' },
+    });
+    const receipt = await f.receipt();
+    expect((await f.settings(1, 3000000)).status).toBe(200);
+    const approve = () => f.post('/payments/' + receipt.body.id + '/approve');
+    const results = await Promise.all([approve(), approve()]);
+    expect(results.map((r) => r.status).sort()).toEqual([200, 409]);
+    expect(await PaymentModel.countDocuments({ status: 'approved' })).toBe(1);
+    expect((await PaymentModel.findOne())?.amountDueSnapshot).toBe(2000000);
+    expect(await BillingPeriod.countDocuments()).toBe(1);
+    expect((await BillingPeriod.findOne())?.amountDue).toBe(2000000);
+    expect(await AccessGrant.countDocuments()).toBe(1);
+    expect((await f.s.get('/api/v1/me/versions/' + latest._id)).status).toBe(200);
+    expect(await Delivery.countDocuments()).toBe(1);
+    expect(await Outbox.countDocuments({ event: 'sms.notification' })).toBe(1);
+    expect(await Audit.countDocuments({ action: 'payment.approved' })).toBe(1);
+    expect((await f.receipt()).status).toBe(409);
+    const adapter = {
+      available: false,
+      async send() {
+        throw Error('offline');
+      },
+    };
+    await Outbox.updateMany({}, { $set: { runAt: new Date(0) } });
+    await dispatchNext(adapter, new Date('2030-01-01T10:00:00Z'));
+    expect((await Delivery.findOne())?.status).toBe('pending');
+    expect((await f.info()).body.status).toBe('active');
+  });
+  it('requires reasons and keeps partial payments locked until a single exception is recorded', async () => {
+    const f = await setup();
+    const p = await f.receipt(500000),
+      path = '/payments/' + p.body.id;
+    expect((await f.post(path + '/approve')).status).toBe(422);
+    expect((await f.post(path + '/approve', { discount: 1500000 })).status).toBe(422);
+    expect((await f.post(path + '/partial', { reason: 'مانده واریز نشده' })).status).toBe(200);
+    expect((await f.info()).body.status).toBe('none');
+    const body = { kind: 'exception', paymentId: p.body.id, reason: 'توافق برای تسویه بعدی' };
+    const activate = () => f.post('/students/' + f.id + '/periods', body);
+    expect((await activate()).status).toBe(201);
+    expect((await activate()).status).toBe(409);
+    expect((await f.s.get('/api/v1/me/payments')).body.items[0]).toMatchObject({
+      status: 'partial',
+      amount: 500000,
+      period: { kind: 'exception' },
+    });
+    expect(await BillingPeriod.countDocuments()).toBe(1);
+  });
+  it('keeps individual tuition and duration, validates discounts and sends exactly one confirmation', async () => {
+    const f = await setup();
+    await StudentProfile.updateOne({ userId: f.id }, { feeOverride: 3000000, defaultDuration: 3 });
+    expect((await f.info()).body).toMatchObject({ fee: 3000000, months: 3 });
+    expect((await f.receipt()).status).toBe(409);
+    const rec = await f.receipt(2500000, { months: 3, expectedFee: 3000000 });
+    expect(rec.status).toBe(201);
+    const path = '/payments/' + rec.body.id + '/approve';
+    expect((await f.post(path, { discount: 700000, reason: 'تخفیف تیم' })).status).toBe(422);
+    expect((await f.post(path, { discount: 500000, reason: 'تخفیف تیم' })).status).toBe(200);
+    expect(await BillingPeriod.findOne().lean()).toMatchObject({
+      amountDue: 2500000,
+      discount: 500000,
+    });
+    await Outbox.updateMany({}, { $set: { runAt: new Date(0) } });
+    await dispatchNext(sms, new Date('2030-01-01T22:00:00Z'));
+    expect(sent).toHaveLength(0);
+    await dispatchNext(sms, new Date('2030-01-02T10:00:00Z'));
+    await dispatchNext(sms, new Date('2030-01-02T10:01:00Z'));
+    expect((await Outbox.findOne())?.payload).not.toHaveProperty('periodId');
+    expect(sent.map((m) => m.template)).toEqual(['payment-approved']);
+    expect(await Delivery.findOne().lean()).toMatchObject({ status: 'sent', attempts: 1 });
+  });
+  it('rejects stale settings, repeated receipt files, future payments and unauthorized financial access', async () => {
+    const f = await setup();
+    expect((await f.settings(0, 4000000)).status).toBe(409);
+    expect((await f.info()).body.fee).toBe(2000000);
+    expect((await f.receipt(2000000, { paidAt: addDays(tehranDate(), 1) })).status).toBe(422);
+    const rec = await f.receipt();
+    await f.post('/payments/' + rec.body.id + '/reject', { reason: 'مدرک ناکافی' });
+    const previous = await PaymentModel.findById(rec.body.id);
+    expect(
+      (await f.receipt(2000000, { receiptFileId: String(previous!.receiptFileId) })).status,
+    ).toBe(409);
+    const assistant = await user('assistant', {
+      mobile: '09123456006',
+      permissions: ['files:read'],
+    });
+    const a = request.agent(app);
+    await login(a, assistant.mobile);
+    for (const path of [
+      '/payments',
+      '/settings',
+      '/me/payments',
+      '/students/' + f.id + '/membership',
+      '/files/' + previous!.receiptFileId + '/url',
+    ])
+      expect((await a.get('/api/v1' + path)).status).toBe(403);
+  });
+  it('preserves remaining days, records discounts and stops duplicate manual and free records', async () => {
+    const f = await setup(),
+      today = tehranDate();
+    const body = {
+      studentId: f.id,
+      amount: 1500000,
+      discount: 500000,
+      method: 'cash',
+      expectedFee: 2000000,
+      settingsRevision: 1,
+      months: 1,
+      paidAt: today,
+      requestId: crypto.randomUUID(),
+      reason: 'تخفیف تیم',
+    };
+    expect((await f.post('/payments/manual', body)).status).toBe(201);
+    expect((await f.post('/payments/manual', body)).status).toBe(409);
+    const first = (await f.info()).body.through;
+    const path = '/students/' + f.id + '/periods',
+      gift = { kind: 'free', months: 2, requestId: crypto.randomUUID() };
+    expect((await f.post(path, gift)).status).toBe(422);
+    expect((await f.post(path, { ...gift, reason: 'جایزه مسابقه' })).status).toBe(201);
+    expect((await f.post(path, { ...gift, reason: 'جایزه مسابقه' })).status).toBe(409);
+    const periods = await BillingPeriod.find().sort({ startDate: 1 });
+    expect(periods).toHaveLength(2);
+    expect(periods[0]?.amountDue).toBe(1500000);
+    expect(periods[1]?.startDate).toBe(addDays(first, 1));
+    expect(periods[1]?.amountDue).toBe(0);
+  });
+  it.each([3, 1, 0])(
+    'deduplicates reminders at d%s and cancels queued deliveries on renewal',
+    async (days) => {
+      const f = await setup(),
+        now = new Date('2030-03-19T06:00:00Z'),
+        today = tehranDate(now);
+      const endDate = addDays(today, days);
+      await BillingPeriod.create({ studentId: f.id, startDate: '2030-03-01', endDate });
+      await scheduleReminders(now);
+      await scheduleReminders(now);
+      expect(await Notification.countDocuments({ type: 'membership.reminder' })).toBe(1);
+      expect(await Delivery.countDocuments()).toBe(1);
+      await BillingPeriod.create({
+        studentId: f.id,
+        startDate: addDays(endDate, 1),
+        endDate: '2030-05-01',
+      });
+      await Outbox.updateMany({}, { $set: { runAt: new Date(0) } });
+      await dispatchNext(sms, now);
+      expect(sent).toHaveLength(0);
+      expect((await Delivery.findOne())?.status).toBe('cancelled');
+    },
+  );
 });

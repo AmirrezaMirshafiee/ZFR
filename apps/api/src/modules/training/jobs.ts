@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { objectIdSchema } from '@zfr/shared';
 import { Version, Notification, AccessGrant } from './models.js';
 import { User } from '../../core/models.js';
-import { enqueue } from '../../core/jobs/outbox.js';
+import { notify } from '../notifications/notify.js';
 import { generateVersionPdf } from './pdf.js';
 import type { FileStorage } from '../files/routes.js';
 export function trainingJobs(storage: FileStorage) {
@@ -24,34 +24,22 @@ export function trainingJobs(storage: FileStorage) {
         }).session(session);
         // Only announce a program that the student can actually open.
         if (!granted) return;
-        await Notification.updateOne(
-          { dedupeKey: `published:${versionId}` },
-          {
-            $setOnInsert: {
-              userId: v.studentId,
-              type: 'program.published',
-              message: `نسخه ${v.number} برنامه تمرینی شما منتشر شد.`,
-              versionId: v._id,
-            },
-          },
-          { upsert: true, session },
-        );
         const student = await User.findOne({
           _id: v.studentId,
           status: 'active',
           archivedAt: null,
         }).session(session);
-        if (student)
-          await enqueue(
-            'sms.notification',
-            {
-              mobile: student.mobile,
-              template: 'program-published',
-              parameters: { name: student.name },
-            },
-            `sms:published:${versionId}`,
-            session,
-          );
+        await notify(
+          session,
+          v.studentId,
+          'program.published',
+          `نسخه ${v.number} برنامه تمرینی شما منتشر شد.`,
+          `published:${versionId}`,
+          student
+            ? { mobile: student.mobile, template: 'program-published', name: student.name }
+            : undefined,
+          v._id,
+        );
       });
     },
     async failed(event: string, payload: unknown, dedupeKey?: string) {

@@ -1,3 +1,4 @@
+import { lockStudent } from '../billing/service.js';
 import { listQuery, byName, order, search, pageResult, literalSearch } from '../../core/list.js';
 import { Router } from 'express';
 import mongoose from 'mongoose';
@@ -200,7 +201,10 @@ export function trainingRouter() {
         if (!a) throw new AppError(409, 'CONFLICT', 'نسخه پیش‌نویس تغییر کرده است.');
         if (action === 'publish' && a.state !== 'ready')
           throw new AppError(409, 'NOT_READY', 'ابتدا برنامه را آماده انتشار کنید.');
-        const student = await activeStudent(String(a.studentId), session);
+        const student =
+          action === 'publish'
+            ? await lockStudent(String(a.studentId), session)
+            : await activeStudent(String(a.studentId), session);
         const body = programSchema.parse({
           studentId: String(a.studentId),
           title: a.title,
@@ -430,13 +434,30 @@ export function studentTrainingRouter() {
 export function notificationRouter() {
   const r = Router();
   r.get('/', async (req, res) => {
-    const q = listQuery.extend({ kind: z.enum(['failed', 'program']).optional() }).parse(req.query);
+    const q = listQuery
+      .extend({ kind: z.enum(['failed', 'program', 'billing']).optional() })
+      .parse(req.query);
     const filter = {
       userId: principal(req).user.id,
       ...search(q.q, 'message'),
       ...(q.kind
         ? {
-            type: q.kind === 'failed' ? { $in: ['pdf.failed', 'sms.failed'] } : 'program.published',
+            type:
+              q.kind === 'failed'
+                ? { $in: ['pdf.failed', 'sms.failed'] }
+                : q.kind === 'billing'
+                  ? {
+                      $in: [
+                        'payment.submitted',
+                        'payment.approved',
+                        'payment.free',
+                        'payment.exception',
+                        'payment.rejected',
+                        'payment.partial',
+                        'membership.reminder',
+                      ],
+                    }
+                  : 'program.published',
           }
         : {}),
     };

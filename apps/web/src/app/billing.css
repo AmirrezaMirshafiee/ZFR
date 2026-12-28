@@ -1,0 +1,521 @@
+.billing-page,
+.bill-form fieldset,
+.bill-fields,
+.bill-details,
+.renewal-pay,
+.bill-attachment {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 18px;
+}
+.billing-page {
+  gap: 22px;
+  min-width: 0;
+}
+.billing-page :is(.page-heading, .list-controls) {
+  margin: 0;
+}
+.billing-page h2 {
+  font-size: 19px;
+  font-weight: 800;
+}
+.billing-page h3 {
+  font-size: 15px;
+  font-weight: 750;
+}
+.billing-tools,
+.billing-section,
+.bill-line,
+.bill-tabs,
+.payment-name,
+.bill-setup,
+.term-summary,
+.bill-hint,
+.period-range,
+.receipt-upload > span,
+.verify-transfer,
+.transfer-card > div,
+.copy-card,
+.term-info > div,
+.term-info,
+.term-summary .text-link {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.billing-section,
+.term-summary,
+.bill-line {
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.term-summary {
+  grid-column: 1/-1;
+}
+.term-info {
+  flex-wrap: wrap;
+  gap: 10px 16px;
+}
+.term-info .icon-tile,
+.payment-name .icon-tile,
+.bill-setup .icon-tile {
+  background: var(--tint);
+  color: var(--on-tint);
+  flex: none;
+}
+.term-info p {
+  font-size: 13px;
+}
+.term-info .icon-tile {
+  height: 36px;
+  width: 36px;
+  border-radius: 12px;
+}
+.bill-status {
+  font-size: 12px;
+  font-weight: 650;
+  line-height: 1.75;
+  justify-self: start;
+  padding: 5px 12px;
+  border-radius: 11px;
+  color: var(--muted);
+  background: var(--soft);
+  white-space: nowrap;
+}
+.bill-status:is(.active, .approved) {
+  color: var(--positive);
+  background: var(--blue-soft);
+}
+.bill-status:is(.partial, .pending, .expiring) {
+  color: var(--on-tint);
+  background: var(--tint);
+}
+.bill-status:is(.rejected, .expired) {
+  color: var(--negative);
+  background: var(--danger-soft);
+}
+.bill-setup {
+  border-radius: 22px;
+  padding: 22px 24px;
+  color: #fff;
+  background: var(--brand-panel);
+  border: 1px solid var(--line);
+  gap: 18px;
+}
+.bill-setup h2 {
+  font-size: 17px;
+}
+.bill-setup p {
+  color: #c4cbd7;
+  font-size: 13px;
+}
+.bill-setup .button {
+  margin-inline-start: auto;
+}
+.bill-setup .icon-tile {
+  color: #ff994f;
+  background: #38271f;
+}
+.bill-tabs {
+  gap: 4px;
+  padding: 5px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 17px;
+}
+.bill-tabs button {
+  min-height: 42px;
+  padding: 6px 18px;
+  font-size: 14px;
+  font-weight: 600;
+  border-radius: 12px;
+  color: var(--muted);
+}
+.bill-tabs [aria-pressed='true'] {
+  color: var(--surface);
+  background: var(--text);
+}
+.bill-tabs span {
+  color: var(--ink);
+  background: var(--accent);
+  display: inline-grid;
+  place-items: center;
+  min-width: 22px;
+  border-radius: 8px;
+  margin-inline-start: 5px;
+  font-size: 12px;
+}
+.payment-list.card {
+  padding-block: 3px;
+}
+.payment-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr) minmax(126px, 0.8fr) auto;
+  align-items: center;
+  gap: 16px;
+  padding: 20px 0;
+}
+.payment-row + .payment-row {
+  border-block-start: 1px solid var(--line);
+}
+.payment-row .muted {
+  font-size: 12px;
+}
+.payment-name,
+.payment-amount,
+.bill-details,
+.renewal-pay,
+.transfer-card,
+.renewal-info,
+.bill-setup > div {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.payment-amount {
+  display: grid;
+}
+.renewal {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  align-items: center;
+  gap: 28px;
+}
+.renewal-info:only-child {
+  grid-column: 1/-1;
+}
+.renewal-info .term-info p {
+  width: 100%;
+}
+.renewal-price {
+  display: grid;
+  margin-block: 22px 14px;
+  padding-block: 18px;
+  border-block: 1px solid var(--line);
+}
+.renewal-price strong {
+  font-size: clamp(22px, 2.4vw, 32px);
+  font-weight: 850;
+}
+.period-range {
+  gap: 8px;
+  font-size: 13px;
+  flex-wrap: wrap;
+}
+.period-range svg {
+  color: var(--on-tint);
+}
+.renewal-pay {
+  gap: 13px;
+}
+.renewal-pay > p {
+  font-size: 13px;
+  white-space: pre-wrap;
+}
+.transfer-card {
+  padding: 24px;
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  border-radius: 22px;
+  background: linear-gradient(125deg, #222d38, #0b1016);
+  color: #fff;
+  border: 1px solid #424b56;
+  box-shadow: 0 10px 20px #10171d16;
+}
+.transfer-card:before,
+.transfer-card:after {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  width: 245px;
+  height: 245px;
+  top: -155px;
+  left: -88px;
+  border-radius: 100%;
+  border: 28px solid #ff85331c;
+}
+.transfer-card:after {
+  width: 310px;
+  height: 310px;
+  left: -120px;
+  top: -186px;
+  border-width: 2px;
+  border-color: #ff853341;
+}
+.transfer-card .card-chip {
+  margin-inline-start: auto;
+  color: #ff994f;
+}
+.transfer-card > b {
+  display: block;
+  font:
+    600 clamp(17px, 2vw, 24px)/1.4 ui-monospace,
+    monospace;
+  text-align: center;
+  letter-spacing: 0.03em;
+  margin: 28px 0 20px;
+  user-select: all;
+  white-space: nowrap;
+}
+.transfer-card > div {
+  flex-wrap: wrap;
+  font-size: 13px;
+}
+.copy-card {
+  margin-inline-start: auto;
+  border-radius: 12px;
+  background: #ffffff16;
+  border: 1px solid #ffffff20;
+  font-size: 12px;
+  padding: 8px 11px;
+  gap: 7px;
+}
+.copy-card:hover {
+  background: #ffffff27;
+}
+.bill-form fieldset {
+  margin: 0;
+  padding: 0;
+  border: none;
+}
+.bill-form :is(.form-grid, .student-picker) {
+  margin: 0;
+}
+.bill-form .form-actions {
+  margin-top: 0;
+  display: flex;
+}
+.bill-form .form-actions button {
+  width: 100%;
+}
+.bill-form .muted,
+.bill-hint,
+.verify-transfer {
+  font-size: 13px;
+}
+.bill-form .form-error {
+  margin: 0;
+}
+.bill-form .verify-transfer {
+  cursor: pointer;
+  min-height: 44px;
+}
+.verify-transfer input {
+  height: 19px;
+  width: 19px;
+  accent-color: var(--accent);
+  flex: none;
+}
+.bill-hint {
+  padding: 14px 16px;
+  border-radius: 14px;
+  background: var(--blue-soft);
+  color: var(--positive);
+  line-height: 2;
+  overflow-wrap: anywhere;
+}
+.bill-hint > svg {
+  flex: none;
+}
+.term-info + .bill-hint {
+  margin-block-start: 16px;
+}
+.bill-details dl {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  background: var(--soft);
+  padding: 16px 18px;
+  border-radius: 16px;
+  margin: 0;
+}
+.bill-details dt {
+  font-size: 12px;
+  color: var(--muted);
+}
+.bill-details dd {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 650;
+}
+.dialog-content:has(.bill-details) {
+  --dialog-width: 600px;
+}
+.bill-details + .bill-form {
+  margin-block-start: 20px;
+  border-top: 1px solid var(--line);
+  padding-block-start: 16px;
+}
+.bill-image {
+  display: grid;
+  place-items: center;
+  background: var(--soft);
+  border: 1px solid var(--line);
+  padding: 10px;
+  border-radius: 18px;
+}
+.bill-image img {
+  max-height: 300px;
+  max-width: 100%;
+  object-fit: contain;
+  border-radius: 10px;
+}
+.receipt-upload {
+  padding: 16px;
+  border: 1px dashed var(--control-line);
+  background: var(--soft);
+  border-radius: 16px;
+}
+@container panel (max-width:770px) {
+  .renewal {
+    grid-template-columns: 1fr;
+    gap: 20px;
+  }
+  .billing-tools {
+    flex-wrap: wrap;
+  }
+  .bill-setup {
+    flex-wrap: wrap;
+    gap: 12px;
+    padding: 18px;
+  }
+  .bill-setup > div {
+    flex: 1 1 190px;
+  }
+  .payment-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 12px 8px;
+  }
+  .payment-amount {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 10px;
+    align-items: center;
+    font-size: 13px;
+  }
+  .payment-row .bill-status {
+    grid-row: 1;
+    grid-column: 2;
+    justify-self: end;
+  }
+  .payment-row button {
+    justify-self: end;
+  }
+}
+@container panel (max-width:510px) {
+  .billing-page {
+    gap: 16px;
+  }
+  .billing-tools {
+    width: 100%;
+    gap: 8px;
+  }
+  .billing-tools button {
+    flex: 1;
+    padding-inline: 8px;
+    font-size: 13px;
+  }
+  .billing-section {
+    gap: 6px;
+  }
+  .bill-tabs button {
+    padding-inline: 10px;
+    font-size: 12px;
+  }
+  .billing-section > .button {
+    font-size: 12px;
+    padding-inline: 6px;
+  }
+  .transfer-card {
+    padding: 18px;
+  }
+  .transfer-card > b {
+    font-size: clamp(14px, 4.7vw, 21px);
+  }
+  .payment-name .icon-tile {
+    display: none;
+  }
+  .payment-row .bill-status {
+    font-size: 11px;
+    padding-inline: 7px;
+  }
+  .payment-row h3 {
+    font-size: 14px;
+  }
+  .payment-name .muted {
+    font-size: 11px;
+  }
+  .bill-setup .button {
+    width: 100%;
+  }
+}
+@container panel (max-width:350px) {
+  .transfer-card {
+    padding: 12px;
+  }
+  .transfer-card > b {
+    font-size: 14px;
+  }
+  .bill-tabs {
+    width: 100%;
+  }
+  .bill-tabs button {
+    flex: 1;
+  }
+}
+
+.receipt-upload {
+  cursor: pointer;
+}
+.receipt-upload:focus-within {
+  outline: 2px solid var(--blue);
+  outline-offset: 3px;
+}
+.receipt-upload input.sr-only {
+  width: 1px;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+}
+.receipt-filename {
+  border: 1px solid var(--control-line);
+  background: var(--surface);
+  padding: 6px;
+  border-radius: 12px;
+  min-width: 0;
+}
+.receipt-filename b {
+  padding: 7px 12px;
+  border-radius: 8px;
+  color: var(--on-tint);
+  background: var(--tint);
+  white-space: nowrap;
+}
+.receipt-filename bdi {
+  font-size: 12px;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.renewal-pay > .button {
+  scroll-margin-block-end: 112px;
+}
+@container panel (max-width:510px) {
+  .renewal-info .term-info p {
+    width: auto;
+  }
+  .renewal-price {
+    margin-block: 12px;
+    padding-block: 12px;
+  }
+  .renewal {
+    gap: 14px;
+  }
+  .renewal-pay {
+    gap: 10px;
+  }
+  .transfer-card > b {
+    margin-block: 20px 14px;
+  }
+}

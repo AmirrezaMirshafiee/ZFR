@@ -46,9 +46,34 @@ export function createSmsAdapter(config: Config): SmsAdapter {
       },
       async send(message) {
         let ok: boolean;
-        if (config.SMS_PROGRAM_PATTERN)
+        const templates: Record<string, [string | undefined, string]> = {
+          'program-published': [
+            config.SMS_PROGRAM_PATTERN,
+            'برنامه تمرینی شما به‌روز شد. برای مشاهده به پنل خود مراجعه کنید.',
+          ],
+          'payment-approved': [
+            config.SMS_PAYMENT_APPROVED_PATTERN,
+            'عضویت شما تمدید شد. جزئیات را در بخش پرداخت ببینید.',
+          ],
+          'payment-rejected': [
+            config.SMS_PAYMENT_REJECTED_PATTERN,
+            'رسید شما تأیید نشد. دلیل را در بخش پرداخت ببینید.',
+          ],
+          'payment-partial': [
+            config.SMS_PAYMENT_PARTIAL_PATTERN,
+            'پرداخت شما ناقص است. برای تمدید با مربی تماس بگیرید.',
+          ],
+          'membership-reminder': [
+            config.SMS_RENEWAL_PATTERN,
+            'عضویت شما رو به پایان است. برای تمدید به پنل خود مراجعه کنید.',
+          ],
+        };
+        const template = templates[message.template];
+        if (!template) throw new Error('SMS_TEMPLATE_REQUIRED');
+        const [pattern, text] = template;
+        if (pattern)
           ok = await call('sendpatternmessage', {
-            OtpId: Number(config.SMS_PROGRAM_PATTERN),
+            OtpId: Number(pattern),
             ReplaceToken: [message.parameters.name || 'شاگرد'],
             MobileNumber: message.mobile,
             Send: true,
@@ -57,7 +82,7 @@ export function createSmsAdapter(config: Config): SmsAdapter {
           ok = await call('SendSms', {
             SenderNumber: config.SMS_SENDER,
             MobileNumber: [message.mobile],
-            Message: 'تیم ظفر: برنامه تمرینی شما به‌روز شد. برای مشاهده به پنل خود مراجعه کنید.',
+            Message: 'تیم ظفر — ' + text,
             SendToBlocksNumber: false,
           });
         else throw new Error('SMS_TEMPLATE_REQUIRED');

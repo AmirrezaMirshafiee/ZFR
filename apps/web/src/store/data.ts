@@ -1,6 +1,9 @@
 import { createApi, type BaseQueryFn } from '@reduxjs/toolkit/query/react';
 import { api, ApiError, type RequestOptions } from '../lib/api';
 import type {
+  BillingSettings,
+  Membership,
+  Payment,
   Exercise,
   NotesPage,
   Program,
@@ -44,6 +47,9 @@ export function url(path: string, params: QueryParams = {}) {
   return { path: values.size ? path + '?' + values : path };
 }
 export const tags = [
+  'Membership',
+  'Payments',
+  'BillingSettings',
   'Students',
   'Notes',
   'Exercises',
@@ -56,8 +62,11 @@ export const tags = [
 ] as const;
 type Tag = (typeof tags)[number];
 export function changes(path: string): Tag[] {
+  if (path === '/settings') return ['BillingSettings', 'Membership'];
+  if (path.startsWith('/payments') || path === '/me/payments' || path.endsWith('/periods'))
+    return ['Payments', 'Membership', 'Notifications', 'MyPrograms'];
   if (path.endsWith('/notes')) return ['Notes', 'Students'];
-  if (path.startsWith('/students') || path === '/me/profile') return ['Students'];
+  if (path.startsWith('/students') || path === '/me/profile') return ['Students', 'Membership'];
   if (path.startsWith('/exercises')) return ['Exercises'];
   if (path === '/templates') return ['Templates'];
   if (path.startsWith('/versions/')) return ['Versions', 'MyPrograms'];
@@ -75,6 +84,24 @@ export const panelApi = createApi({
   refetchOnFocus: true,
   refetchOnMountOrArgChange: 30,
   endpoints: (build) => ({
+    billingSettings: build.query<BillingSettings, void>({
+      query: () => url('/settings'),
+      providesTags: ['BillingSettings'],
+      keepUnusedDataFor: 0,
+    }),
+    membership: build.query<Membership, string>({
+      query: (id) => url(id === 'me' ? '/me/membership' : '/students/' + id + '/membership'),
+      providesTags: ['Membership'],
+      keepUnusedDataFor: 0,
+    }),
+    payments: build.query<
+      Page<Payment> & { pending: number },
+      { self: boolean; params: QueryParams }
+    >({
+      query: ({ self, params }) => url(self ? '/me/payments' : '/payments', params),
+      providesTags: ['Payments'],
+      keepUnusedDataFor: 0,
+    }),
     students: build.query<StudentList, QueryParams>({
       query: (p) => url('/students', p),
       providesTags: ['Students'],

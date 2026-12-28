@@ -1,3 +1,4 @@
+import { billingRouter } from './modules/billing/routes.js';
 import {
   trainingRouter,
   studentTrainingRouter,
@@ -59,6 +60,7 @@ export function createApp(
   app.use(cookieParser());
   app.use('/api/v1/auth', authRouter(config, overrides.sms ?? createSmsAdapter(config)));
   app.use('/api/v1', authenticate, passwordChanged);
+  app.use('/api/v1', billingRouter());
   app.use('/api/v1', trainingRouter());
   app.use('/api/v1/me', studentTrainingRouter());
   app.use('/api/v1/notifications', notificationRouter());

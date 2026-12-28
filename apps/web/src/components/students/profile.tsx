@@ -1,4 +1,5 @@
 'use client';
+import { MembershipSummary } from '../billing/membership';
 import { api as fetchFile } from '@/lib/api';
 import { panelApi, resource } from '@/store/data';
 import { ListControls, Pagination, useList } from '../ui/list-controls';
@@ -423,7 +424,6 @@ export function StudentDetail({
               <LockKeyhole size={14} />
             </button>
           )}
-          <span className="muted">برنامه و عضویت به‌زودی</span>
         </div>
         <div
           role="tabpanel"
@@ -445,6 +445,7 @@ export function StudentDetail({
             />
           ) : (
             <div className="profile-info-grid">
+              <MembershipSummary studentId={self ? 'me' : student.id} />
               <section className="card">
                 <h2>اطلاعات فردی</h2>
                 <dl>

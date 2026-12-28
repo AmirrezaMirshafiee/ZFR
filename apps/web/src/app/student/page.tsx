@@ -1,3 +1,4 @@
+import { MembershipSummary } from '@/components/billing/membership';
 import Image from 'next/image';
 import { ShieldCheck } from 'lucide-react';
 import Link from 'next/link';
@@ -38,6 +39,7 @@ export default async function StudentPage() {
           </h2>
         </div>
       </section>
+      <MembershipSummary studentId="me" />
       <section className="card">
         <div className="section-heading">
           <h2>برنامه من</h2>

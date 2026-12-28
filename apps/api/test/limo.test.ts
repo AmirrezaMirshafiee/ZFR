@@ -59,4 +59,34 @@ describe('Limo API contract', () => {
       Send: true,
     });
   });
+  it('uses separate billing patterns and never sends the program template for a payment', async () => {
+    const fetcher = vi.fn().mockImplementation(async () => new Response('{"success":true}'));
+    vi.stubGlobal('fetch', fetcher);
+    const send = {
+      mobile: '09123456789',
+      template: 'payment-approved',
+      parameters: { name: 'شاگرد' },
+      idempotencyKey: 'test',
+    };
+    const base = { ...config(), SMS_PROGRAM_PATTERN: '13' };
+    await expect(createSmsAdapter(base).send(send)).rejects.toThrow('SMS_TEMPLATE_REQUIRED');
+    expect(fetcher).not.toHaveBeenCalled();
+    const adapter = createSmsAdapter({
+      ...base,
+      SMS_PAYMENT_APPROVED_PATTERN: '31',
+      SMS_PAYMENT_REJECTED_PATTERN: '32',
+      SMS_PAYMENT_PARTIAL_PATTERN: '33',
+      SMS_RENEWAL_PATTERN: '34',
+    });
+    for (const template of [
+      'payment-approved',
+      'payment-rejected',
+      'payment-partial',
+      'membership-reminder',
+    ])
+      await adapter.send({ ...send, template });
+    expect(fetcher.mock.calls.map((call) => JSON.parse(call[1].body).OtpId)).toEqual([
+      31, 32, 33, 34,
+    ]);
+  });
 });

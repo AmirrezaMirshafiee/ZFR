@@ -61,19 +61,7 @@ export const Template = model(
     opts,
   ),
 );
-// Phase 5 will create billing periods; publication may only grant an existing active period.
-export const BillingPeriod = model(
-  'BillingPeriod',
-  new Schema(
-    {
-      studentId: { type: Schema.Types.ObjectId, index: true },
-      startDate: String,
-      endDate: String,
-      status: String,
-    },
-    opts,
-  ),
-);
+export { BillingPeriod } from '../billing/models.js';
 const grant = new Schema({
   studentId: { type: Schema.Types.ObjectId, required: true },
   versionId: { type: Schema.Types.ObjectId, required: true },

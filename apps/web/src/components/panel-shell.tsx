@@ -33,7 +33,7 @@ const coachLinks = [
   { title: 'بانک حرکات', icon: Dumbbell, href: '/coach/exercises' },
   { title: 'برنامه‌ها', icon: Layers3, href: '/coach/programs' },
   { title: 'تقویم', icon: CalendarDays, href: '/coach/calendar' },
-  { title: 'پرداخت‌ها', icon: CreditCard },
+  { title: 'پرداخت‌ها', href: '/coach/payments', icon: CreditCard },
   { title: 'گزارش‌ها', icon: ChartNoAxesCombined },
   { title: 'اعلان‌ها', icon: Bell, href: '/coach/notifications' },
   { title: 'حساب من', icon: Settings2, href: '/coach/account' },
@@ -42,7 +42,7 @@ const studentLinks = [
   { title: 'خانه', icon: House, href: '/student' },
   { title: 'برنامه', icon: Dumbbell, href: '/student/programs' },
   { title: 'اعلان‌ها', icon: Archive, href: '/student/notifications' },
-  { title: 'پرداخت', icon: CreditCard },
+  { title: 'پرداخت', href: '/student/payments', icon: CreditCard },
   { title: 'من', icon: UserRound, href: '/student/account' },
 ];
 export function PanelShell({

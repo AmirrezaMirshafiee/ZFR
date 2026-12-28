@@ -8,6 +8,7 @@ const userSchema = new Schema(
     permissions: { type: [String], default: [] },
     status: { type: String, enum: ['active', 'inactive', 'archived'], default: 'active' },
     mustChangePassword: { type: Boolean, default: true },
+    billingRevision: { type: Number, default: 0 },
     authVersion: { type: Number, default: 0 },
     archivedAt: Date,
   },
@@ -81,7 +82,7 @@ export const Outbox = model(
       dedupeKey: { type: String, required: true, unique: true },
       status: {
         type: String,
-        enum: ['pending', 'processing', 'sent', 'failed'],
+        enum: ['pending', 'processing', 'sent', 'failed', 'cancelled'],
         default: 'pending',
       },
       attempts: { type: Number, default: 0 },

@@ -1,3 +1,5 @@
+import { Delivery } from '../modules/notifications/delivery.js';
+import { Settings, PaymentModel } from '../modules/billing/models.js';
 import {
   ExerciseModel,
   Assignment,
@@ -19,6 +21,9 @@ export async function connectDb(uri: string) {
   }
   await Promise.all(
     [
+      Settings,
+      PaymentModel,
+      Delivery,
       ExerciseModel,
       Assignment,
       Version,

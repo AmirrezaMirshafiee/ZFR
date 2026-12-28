@@ -7,7 +7,13 @@ import {
   type UseFormRegisterReturn,
   type RegisterOptions,
 } from 'react-hook-form';
-import { mobileSchema, latinDigits, fromJalaliInput } from '@zfr/shared';
+import {
+  mobileSchema,
+  latinDigits,
+  fromJalaliInput,
+  cardNumberSchema,
+  parseToman,
+} from '@zfr/shared';
 export function ValidatedForm({
   onSubmit,
   children,
@@ -107,6 +113,22 @@ export function useFieldBinding(props: {
           return 'لینک معتبر وارد کنید.';
         }
       }
+      if (name === 'cardNumber')
+        return cardNumberSchema.safeParse(value).success || 'شماره کارت ۱۶ رقمی معتبر وارد کنید.';
+      if (name === 'trackingNo')
+        return (
+          /^\d{3,32}$/.test(latinDigits(value).replace(/\s/g, '')) ||
+          'کد پیگیری باید ۳ تا ۳۲ رقم باشد.'
+        );
+      if (name === 'cardLast4')
+        return /^\d{4}$/.test(latinDigits(value)) || 'چهار رقم آخر کارت را وارد کنید.';
+      if (['amount', 'discount', 'defaultFee'].includes(name)) {
+        try {
+          return parseToman(value) > 0 || name === 'discount' || 'مبلغ باید بیشتر از صفر باشد.';
+        } catch {
+          return 'مبلغ معتبر تا ۱۰۰ میلیون تومان وارد کنید.';
+        }
+      }
       if (name === 'mobile')
         return mobileSchema.safeParse(value).success || 'شماره موبایل معتبر وارد کنید.';
       if (name === 'code')
@@ -115,7 +137,7 @@ export function useFieldBinding(props: {
         return value === form.getValues('newPassword') || 'تکرار رمز یکسان نیست.';
       if (
         name === 'birthDate' ||
-        ['start', 'end', 'startDate', 'endDate', 'from', 'to'].includes(name) ||
+        ['paidAt', 'start', 'end', 'startDate', 'endDate', 'from', 'to'].includes(name) ||
         name.startsWith('date-')
       ) {
         try {

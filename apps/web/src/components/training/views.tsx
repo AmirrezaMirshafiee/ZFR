@@ -82,7 +82,7 @@ export function Calendar() {
 }
 export function StudentPrograms() {
   const list = useList('myPrograms');
-  const r = resource(panelApi.useMyProgramsQuery(list.params));
+  const r = resource(panelApi.useMyProgramsQuery(list.params, { refetchOnMountOrArgChange: true }));
   return (
     <>
       <div className="page-heading">
@@ -171,7 +171,12 @@ export function Notifications() {
           {
             name: 'kind',
             label: 'نوع اعلان',
-            options: { all: 'همه اعلان‌ها', program: 'برنامه تازه', failed: 'نیاز به بررسی' },
+            options: {
+              all: 'همه اعلان‌ها',
+              program: 'برنامه تازه',
+              billing: 'پرداخت و عضویت',
+              failed: 'نیاز به بررسی',
+            },
           },
         ]}
       />
@@ -181,7 +186,11 @@ export function Notifications() {
         r.data.items.map((n) => (
           <article className="card notification-card" key={n.id}>
             <span className="badge blue">
-              {n.type.endsWith('.failed') ? 'نیاز به بررسی' : 'برنامه تازه'}
+              {n.type.endsWith('.failed')
+                ? 'نیاز به بررسی'
+                : n.type === 'program.published'
+                  ? 'برنامه تازه'
+                  : 'پرداخت و عضویت'}
             </span>
             <p>{n.message}</p>
             <small>
@@ -191,7 +200,7 @@ export function Notifications() {
         ))
       ) : (
         <EmptyState title={list.filtered ? 'اعلانی پیدا نشد' : 'اعلان تازه‌ای ندارید'}>
-          انتشار برنامه و وضعیت فایل‌ها در این بخش اطلاع داده می‌شود.
+          خبرهای برنامه، عضویت و پرداخت اینجا نمایش داده می‌شوند.
         </EmptyState>
       )}
       <Pagination list={list} data={r.data} busy={r.loading} />

@@ -100,6 +100,8 @@ export function fileRouter(storage: FileStorage) {
       throw new AppError(403, 'FORBIDDEN', 'اجازه دریافت فایل ندارید.');
     const file = await PrivateFile.findById(parsed.data);
     if (!file) throw new AppError(404, 'NOT_FOUND', 'فایل پیدا نشد.');
+    if (user.role === 'assistant' && file.kind === 'receipt')
+      throw new AppError(403, 'FORBIDDEN', 'دسترسی به رسید مجاز نیست.');
     if (user.role === 'student') {
       let allowed = false;
       if (['avatar', 'receipt'].includes(file.kind))
