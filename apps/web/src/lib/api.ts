@@ -18,6 +18,7 @@ export async function api<T>(
     response = await fetch(`/api/v1${path}`, {
       method: options.method ?? 'GET',
       credentials: 'same-origin',
+      signal: AbortSignal.timeout(20000),
       cache: 'no-store',
       headers: {
         ...(options.body !== undefined && !(options.body instanceof FormData)

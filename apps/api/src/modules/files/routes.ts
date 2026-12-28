@@ -112,7 +112,12 @@ export function fileRouter(storage: FileStorage) {
             studentId: user.id,
             ...(file.kind === 'pdf'
               ? { pdfFileId: file._id }
-              : { 'snapshot.days.items.mediaIds': String(file._id) }),
+              : {
+                  $or: [
+                    { 'snapshot.days.items.mediaIds': String(file._id) },
+                    { 'snapshot.days.blocks.items.mediaIds': String(file._id) },
+                  ],
+                }),
           }),
         );
       }

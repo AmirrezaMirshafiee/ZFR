@@ -2,13 +2,14 @@
 import { useState, useEffect, type ReactNode } from 'react';
 import { toast } from 'sonner';
 import {
-  fromJalaliInput,
-  toJalaliInput,
   formatPersianDate,
+  wodLabels,
+  wodSummary,
   type ProgramInput,
   type StudentList,
 } from '@zfr/shared';
 import { api } from '@/lib/api';
+import { JalaliDateField } from '../ui/jalali-date-field';
 import { Field } from '../ui/field';
 import { SelectField } from '../students/editor';
 import { Button } from '../ui/button';
@@ -20,28 +21,26 @@ export const stateLabel = (s: string) =>
     s
   ] || s;
 export function useResource<T>(path: string) {
-  const [result, setResult] = useState<{ path: string; data: T } | null>(null),
-    [error, setError] = useState(''),
-    [revision, setRevision] = useState(0);
+  const [revision, setRevision] = useState(0);
+  const key = `${path}:${revision}`;
+  const [result, setResult] = useState<{ key: string; data?: T; error?: string } | null>(null);
   useEffect(() => {
     let alive = true;
     void api<T>(path)
       .then((data) => {
-        if (alive) {
-          setResult({ path, data });
-          setError('');
-        }
+        if (alive) setResult({ key, data });
       })
       .catch((e) => {
-        if (alive) setError(messageOf(e));
+        if (alive) setResult({ key, error: messageOf(e) });
       });
     return () => {
       alive = false;
     };
-  }, [path, revision]);
+  }, [path, key]);
   return {
-    data: result?.path === path ? result.data : null,
-    error,
+    data: result?.key === key ? (result.data ?? null) : null,
+    error: result?.key === key ? (result.error ?? '') : '',
+    loading: result?.key !== key,
     reload: () => setRevision((v) => v + 1),
   };
 }
@@ -69,47 +68,30 @@ export function DateInput({
   value,
   onChange,
   required = true,
+  minDate,
+  maxDate,
 }: {
   name: string;
   label: string;
   value: string;
   onChange: (v: string) => void;
   required?: boolean;
+  minDate?: string;
+  maxDate?: string;
 }) {
-  const [text, setText] = useState(() => {
-      try {
-        return toJalaliInput(value || null);
-      } catch {
-        return '';
-      }
-    }),
-    [error, setError] = useState('');
   return (
-    <Field
-      label={label}
+    <JalaliDateField
       name={name}
-      dir="ltr"
-      value={text}
-      placeholder="۱۴۰۵/۱۰/۰۶"
+      label={label}
+      value={value || null}
+      onChange={onChange}
       required={required}
-      maxLength={10}
-      error={error}
-      hint="تاریخ شمسی: سال/ماه/روز"
-      onChange={(e) => {
-        setText(e.target.value);
-        try {
-          const next = fromJalaliInput(e.target.value);
-          if (!next && required) throw Error();
-          setError('');
-          onChange(next || '');
-        } catch {
-          setError('تاریخ شمسی معتبر وارد کنید.');
-          onChange('invalid');
-        }
-      }}
+      minDate={minDate}
+      maxDate={maxDate}
     />
   );
 }
+
 export function StudentPicker({
   value,
   onChange,
@@ -169,7 +151,7 @@ export function ProgramPreview({ program }: { program: ProgramInput }) {
           <p>{d.note}</p>
           {d.isRest ? (
             <p className="badge blue">روز استراحت</p>
-          ) : (
+          ) : d.items.length ? (
             <div className="table-scroll">
               <table className="training-table">
                 <thead>
@@ -184,7 +166,10 @@ export function ProgramPreview({ program }: { program: ProgramInput }) {
                 <tbody>
                   {d.items.map((i) => (
                     <tr key={i.id}>
-                      <td>{i.nameSnapshot}</td>
+                      <td>
+                        {i.nameSnapshot}
+                        <MediaLinks ids={i.mediaIds} />
+                      </td>
                       <td>
                         {i.sets} × {i.reps}
                       </td>
@@ -198,11 +183,39 @@ export function ProgramPreview({ program }: { program: ProgramInput }) {
                 </tbody>
               </table>
             </div>
-          )}
+          ) : null}
+          {!d.isRest &&
+            (d.blocks ?? []).map((b) => (
+              <section className="wod-block" key={b.id}>
+                <h4>
+                  {b.title} · <span dir="ltr">{wodLabels[b.format]}</span>
+                </h4>
+                <p>{wodSummary(b)}</p>
+                <p>{b.note}</p>
+                <ol>
+                  {b.items.map((i) => (
+                    <li key={i.id}>
+                      <b>{i.nameSnapshot}</b> — {i.reps} {i.weight && `· ${i.weight}`}{' '}
+                      {i.note && `· ${i.note}`}
+                      <MediaLinks ids={i.mediaIds} />
+                    </li>
+                  ))}
+                </ol>
+              </section>
+            ))}
         </section>
       ))}
     </div>
   );
+}
+function MediaLinks({ ids }: { ids: string[] }) {
+  return ids.length ? (
+    <div className="form-actions">
+      {ids.map((id, i) => (
+        <FileLink key={id} id={id} label={`تصویر ${i + 1}`} />
+      ))}
+    </div>
+  ) : null;
 }
 export function FileLink({ id, label = 'دریافت فایل' }: { id: string; label?: string }) {
   const [busy, setBusy] = useState(false);

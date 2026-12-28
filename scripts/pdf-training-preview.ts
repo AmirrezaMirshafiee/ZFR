@@ -13,6 +13,33 @@ const snapshot = programSchema.parse({
     date: null,
     isRest: false,
     note: 'به فرم صحیح اجرا و توضیحات مربی توجه کنید.',
+    blocks:
+      day === 1
+        ? [
+            { format: 'amrap', durationSec: 600 },
+            { format: 'emom', durationSec: 600, intervalSec: 60 },
+            { format: 'tabata', rounds: 8, workSec: 20, restSec: 10 },
+          ].map((format, index) => ({
+            ...format,
+            id: `wod-${index}`,
+            title: 'بخش ترکیبی نمونه',
+            note: 'نمونه فنی برای نمایش قالب؛ توصیه تمرینی نیست.',
+            items: [
+              {
+                id: `wod-item-${index}`,
+                exerciseId: null,
+                nameSnapshot: 'حرکت نمونه کراس‌فیت',
+                sets: 1,
+                reps: '۲۰۰ متر',
+                weight: 'مقیاس مربی',
+                restSec: 0,
+                tempo: '',
+                note: 'توضیح حرکت نمونه',
+                mediaIds: [],
+              },
+            ],
+          }))
+        : [],
     items: Array.from({ length: 6 }, (_, i) => ({
       id: `item${day}-${i}`,
       exerciseId: null,

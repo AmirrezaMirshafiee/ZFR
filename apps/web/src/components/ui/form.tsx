@@ -54,6 +54,10 @@ export function useFieldBinding(props: {
   required?: boolean;
   minLength?: number;
   maxLength?: number;
+  min?: number | string;
+  max?: number | string;
+  type?: string;
+  step?: number | string;
 }): { binding: Partial<UseFormRegisterReturn>; validationError: string | undefined } {
   const form = useFormContext(),
     name = props.name;
@@ -79,6 +83,30 @@ export function useFieldBinding(props: {
     validate: (v: unknown) => {
       const value = String(v ?? '');
       if (!value.trim()) return props.required ? 'این فیلد الزامی است.' : true;
+      if (props.minLength && props.type !== 'password' && value.trim().length < props.minLength)
+        return 'تعداد نویسه‌های واردشده کافی نیست.';
+      if (props.type === 'number') {
+        const n = Number(latinDigits(value));
+        if (
+          !Number.isFinite(n) ||
+          (props.min !== undefined && n < Number(props.min)) ||
+          (props.max !== undefined && n > Number(props.max))
+        )
+          return 'عدد خارج از محدوده مجاز است.';
+        if (
+          props.step !== 'any' &&
+          (props.step === undefined || Number(props.step) === 1) &&
+          !Number.isInteger(n)
+        )
+          return 'عدد صحیح وارد کنید.';
+      }
+      if (props.type === 'url') {
+        try {
+          if (new URL(value).protocol !== 'https:') return 'لینک باید HTTPS باشد.';
+        } catch {
+          return 'لینک معتبر وارد کنید.';
+        }
+      }
       if (name === 'mobile')
         return mobileSchema.safeParse(value).success || 'شماره موبایل معتبر وارد کنید.';
       if (name === 'code')
@@ -104,7 +132,17 @@ export function useFieldBinding(props: {
         fee: [0, 1e8],
       };
       if (limits[name]) {
-        const n = Number(latinDigits(value).replace(/[,٬]/g, ''));
+        const normalized = latinDigits(value.trim()).replace(/٫/g, '.');
+        const numeric =
+          name === 'fee'
+            ? /^(?:[0-9]+|[0-9]{1,3}(?:[,٬][0-9]{3})+)$/
+            : name === 'defaultDuration'
+              ? /^[0-9]+$/
+              : /^[0-9]+(?:[.][0-9]+)?$/;
+        if (!numeric.test(normalized)) return 'قالب عدد معتبر نیست.';
+        const n = Number(normalized.replace(/[,٬]/g, ''));
+        if (['fee', 'defaultDuration'].includes(name) && !Number.isInteger(n))
+          return 'عدد صحیح وارد کنید.';
         return (
           (Number.isFinite(n) && n >= limits[name]![0] && n <= limits[name]![1]) ||
           'مقدار عددی در محدوده مجاز وارد کنید.'

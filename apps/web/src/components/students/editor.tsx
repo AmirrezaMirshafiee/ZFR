@@ -82,13 +82,17 @@ export function CredentialTicket({
   credentials: StudentCredentials;
   onDone?: () => void;
 }) {
-  const [copied, setCopied] = useState(false);
+  const [copied, setCopied] = useState(false),
+    [copying, setCopying] = useState(false);
   async function copy() {
+    setCopying(true);
     try {
       await navigator.clipboard.writeText(credentials.temporaryPassword);
       setCopied(true);
     } catch {
       toast.error('کپی انجام نشد؛ رمز را انتخاب و کپی کنید.');
+    } finally {
+      setCopying(false);
     }
   }
   return (
@@ -106,7 +110,7 @@ export function CredentialTicket({
         <code dir="ltr" data-testid="temporary-password">
           {credentials.temporaryPassword}
         </code>
-        <Button variant="accent" onClick={copy}>
+        <Button variant="accent" loading={copying} onClick={copy}>
           <Copy size={18} />
           {copied ? 'کپی شد' : 'کپی رمز'}
         </Button>
@@ -234,6 +238,7 @@ export function StudentEditor({
             <Field
               label="شماره موبایل"
               name="mobile"
+              maxLength={20}
               defaultValue={student?.mobile}
               required
               dir="ltr"
@@ -278,6 +283,7 @@ export function StudentEditor({
           <Field
             label="قد (سانتی‌متر)"
             name="heightCm"
+            maxLength={12}
             defaultValue={student?.heightCm ?? ''}
             inputMode="decimal"
             hint="اختیاری"
@@ -285,6 +291,7 @@ export function StudentEditor({
           <Field
             label="وزن (کیلوگرم)"
             name="weightKg"
+            maxLength={12}
             defaultValue={student?.weightKg ?? ''}
             inputMode="decimal"
             hint="اختیاری"
@@ -294,6 +301,7 @@ export function StudentEditor({
               <Field
                 label="شهریه اختصاصی (تومان)"
                 name="fee"
+                maxLength={11}
                 defaultValue={student?.feeOverride == null ? '' : student.feeOverride / 10}
                 inputMode="numeric"
                 hint="خالی یعنی استفاده از شهریه عمومی؛ این فیلد عضویت را فعال نمی‌کند."
@@ -301,6 +309,7 @@ export function StudentEditor({
               <Field
                 label="مدت پیش‌فرض (ماه شمسی)"
                 name="defaultDuration"
+                required
                 defaultValue={student?.defaultDuration ?? 1}
                 inputMode="numeric"
                 hint="۱ تا ۲۴ ماه؛ برای دوره‌های آینده"
@@ -322,7 +331,7 @@ export function StudentEditor({
           </div>
         )}
         <div className="form-actions">
-          <Button variant="accent" type="submit" disabled={busy}>
+          <Button variant="accent" type="submit" loading={busy}>
             {busy ? 'در حال ذخیره…' : student ? 'ذخیره تغییرات' : 'ثبت و ساخت رمز'}
           </Button>
           {!student && (

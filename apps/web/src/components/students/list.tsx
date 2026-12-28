@@ -75,7 +75,7 @@ export function StudentsList({
             <option value="inactive">غیرفعال</option>
             <option value="archived">آرشیوشده</option>
           </SelectField>
-          <Button type="submit" variant="secondary" disabled={pending}>
+          <Button type="submit" variant="secondary" loading={pending}>
             {pending ? 'جست‌وجو…' : 'اعمال فیلتر'}
           </Button>
         </ValidatedForm>

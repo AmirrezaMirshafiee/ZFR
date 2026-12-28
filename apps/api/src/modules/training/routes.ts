@@ -4,6 +4,9 @@ import { z } from 'zod';
 import { randomUUID } from 'node:crypto';
 import {
   exerciseSchema,
+  trainingItems,
+  cloneTrainingDays,
+  canPublishDays,
   programSchema,
   templateSchema,
   normalizeSearch,
@@ -62,24 +65,18 @@ async function media(ids: string[], session?: mongoose.ClientSession) {
     throw new AppError(422, 'VALIDATION', 'رسانه حرکت معتبر نیست.');
 }
 async function validateDays(body: ProgramInput, session?: mongoose.ClientSession) {
-  for (const day of body.days)
-    for (const item of day.items) {
-      if (
-        item.exerciseId &&
-        !(await ExerciseModel.exists({ _id: item.exerciseId, archivedAt: null }).session(
-          session ?? null,
-        ))
-      )
-        throw new AppError(422, 'VALIDATION', 'حرکت حذف‌شده یا نامعتبر است.');
-      await media(item.mediaIds, session);
-    }
+  const items = body.days.flatMap(trainingItems);
+  const exerciseIds = [...new Set(items.flatMap((i) => (i.exerciseId ? [i.exerciseId] : [])))];
+  if (
+    (await ExerciseModel.countDocuments({ _id: { $in: exerciseIds }, archivedAt: null }).session(
+      session ?? null,
+    )) !== exerciseIds.length
+  )
+    throw new AppError(422, 'VALIDATION', 'حرکت حذف‌شده یا نامعتبر است.');
+  await media([...new Set(items.flatMap((i) => i.mediaIds))], session);
 }
 function freshDays(days: ProgramInput['days']) {
-  return days.map((d) => ({
-    ...d,
-    id: randomUUID(),
-    items: d.items.map((i) => ({ ...i, id: randomUUID() })),
-  }));
+  return cloneTrainingDays(days, randomUUID);
 }
 export function trainingRouter() {
   const r = Router();
@@ -105,16 +102,14 @@ export function trainingRouter() {
   r.post('/exercises', csrf, async (req, res) => {
     const b = exerciseSchema.parse(req.body);
     await media(b.mediaIds);
-    res
-      .status(201)
-      .json(
-        view(
-          await ExerciseModel.create({
-            ...b,
-            searchName: normalizeSearch(`${b.nameFa} ${b.nameEn}`),
-          }),
-        ),
-      );
+    res.status(201).json(
+      view(
+        await ExerciseModel.create({
+          ...b,
+          searchName: normalizeSearch(`${b.nameFa} ${b.nameEn}`),
+        }),
+      ),
+    );
   });
   r.patch('/exercises/:id', csrf, async (req, res) => {
     const b = exerciseSchema.extend({ revision: z.number().int().min(0) }).parse(req.body);
@@ -167,9 +162,7 @@ export function trainingRouter() {
     res.json(view(doc));
   });
   r.patch('/programs/:id', csrf, async (req, res) => {
-    const rev = revision.parse({ revision: req.body.revision }).revision;
-    const { revision: _, ...raw } = req.body;
-    void _;
+    const { revision: rev, ...raw } = revision.loose().parse(req.body);
     const b = programSchema.parse(raw);
     await activeStudent(b.studentId);
     await validateDays(b);
@@ -201,7 +194,7 @@ export function trainingRouter() {
           days: a.days,
         });
         await validateDays(body, session);
-        if (!body.days.some((d) => !d.isRest && d.items.length))
+        if (!canPublishDays(body.days))
           throw new AppError(422, 'VALIDATION', 'حداقل یک حرکت لازم است.');
         if (action === 'ready') {
           a.state = 'ready';
@@ -280,20 +273,18 @@ export function trainingRouter() {
       a = await Assignment.findById(id(req.params.id));
     if (!a) throw new AppError(404, 'NOT_FOUND', 'برنامه پیدا نشد.');
     await activeStudent(b.studentId);
-    res
-      .status(201)
-      .json(
-        view(
-          await Assignment.create({
-            studentId: b.studentId,
-            title: `کپی ${a.title}`.slice(0, 150),
-            goal: a.goal,
-            startDate: a.startDate,
-            endDate: a.endDate,
-            days: freshDays(a.days),
-          }),
-        ),
-      );
+    res.status(201).json(
+      view(
+        await Assignment.create({
+          studentId: b.studentId,
+          title: `کپی ${a.title}`.slice(0, 150),
+          goal: a.goal,
+          startDate: a.startDate,
+          endDate: a.endDate,
+          days: freshDays(a.days),
+        }),
+      ),
+    );
   });
   r.get('/templates', async (_req, res) =>
     res.json({ items: (await Template.find().sort({ updatedAt: -1 }).limit(100)).map(view) }),

@@ -15,9 +15,11 @@ export function ExerciseBank({ csrfToken }: { csrfToken: string }) {
     [muscle, setMuscle] = useState(''),
     [page, setPage] = useState(1),
     [editing, setEditing] = useState<Exercise | null | undefined>(undefined);
-  const { data, error, reload } = useResource<{ items: Exercise[]; pages: number; total: number }>(
-    `/exercises?q=${encodeURIComponent(q)}&muscle=${encodeURIComponent(muscle)}&page=${page}`,
-  );
+  const { data, error, reload, loading } = useResource<{
+    items: Exercise[];
+    pages: number;
+    total: number;
+  }>(`/exercises?q=${encodeURIComponent(q)}&muscle=${encodeURIComponent(muscle)}&page=${page}`);
   return (
     <>
       <div className="page-heading">
@@ -41,7 +43,9 @@ export function ExerciseBank({ csrfToken }: { csrfToken: string }) {
       >
         <Field label="جست‌وجوی حرکت" name="q" maxLength={80} />
         <Field label="عضله هدف" name="muscle" maxLength={80} />
-        <Button type="submit">جست‌وجو</Button>
+        <Button type="submit" loading={loading}>
+          جست‌وجو
+        </Button>
       </ValidatedForm>
       {!data ? (
         <LoadState error={error} reload={reload} />
@@ -121,6 +125,7 @@ function ExerciseEditor({
 }) {
   const [media, setMedia] = useState(value?.mediaIds || []),
     [busy, setBusy] = useState(false),
+    [archiving, setArchiving] = useState(false),
     [uploading, setUploading] = useState(false),
     [error, setError] = useState('');
   async function submit(e: FormEvent<HTMLFormElement>) {
@@ -148,7 +153,7 @@ function ExerciseEditor({
   }
   return (
     <ValidatedForm onSubmit={submit}>
-      <fieldset disabled={busy || uploading}>
+      <fieldset disabled={busy || uploading || archiving}>
         <div className="form-grid">
           <Field
             name="nameFa"
@@ -218,10 +223,15 @@ function ExerciseEditor({
               const file = e.target.files?.[0];
               e.target.value = '';
               if (!file) return;
+              if (!file.size || !['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) {
+                setError('تصویر JPG، PNG یا WebP معتبر انتخاب کنید.');
+                return;
+              }
               if (file.size > 5 * 1024 * 1024) {
                 setError('حجم تصویر بیش از ۵ مگابایت است.');
                 return;
               }
+              setError('');
               setUploading(true);
               try {
                 const body = new FormData();
@@ -247,16 +257,18 @@ function ExerciseEditor({
           </div>
         )}
         <div className="form-actions">
-          <Button type="submit" variant="accent" loading={busy || uploading}>
+          {uploading && <span role="status">در حال بارگذاری تصویر…</span>}
+          <Button type="submit" variant="accent" loading={busy}>
             ذخیره حرکت
           </Button>
           {value && (
             <Button
               type="button"
               variant="danger"
+              loading={archiving}
               onClick={async () => {
                 if (!window.confirm('حرکت از بانک بایگانی شود؟ نسخه‌های قبلی حفظ می‌شوند.')) return;
-                setBusy(true);
+                setArchiving(true);
                 try {
                   await api(`/exercises/${value.id}/archive`, {
                     method: 'POST',
@@ -267,7 +279,7 @@ function ExerciseEditor({
                 } catch (e) {
                   setError(messageOf(e));
                 } finally {
-                  setBusy(false);
+                  setArchiving(false);
                 }
               }}
             >

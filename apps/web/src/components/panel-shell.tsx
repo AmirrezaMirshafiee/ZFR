@@ -126,9 +126,15 @@ export function PanelShell({
               <b>{session.user.name}</b>
               <small>{session.user.role === 'assistant' ? 'دستیار' : 'مربی'}</small>
             </div>
-            <button aria-label="خروج از حساب" onClick={logout} disabled={busy}>
-              <LogOut size={20} />
-            </button>
+            <Button
+              variant="ghost"
+              size="icon"
+              aria-label="خروج از حساب"
+              onClick={logout}
+              loading={busy}
+            >
+              {!busy && <LogOut size={20} />}
+            </Button>
           </div>
         </aside>
       )}
@@ -254,7 +260,7 @@ export function AccountCard({ session }: { session: AuthResponse }) {
         </Button>
         <div className="account-logout">
           <p>از یک دستگاه مشترک استفاده می‌کنید؟</p>
-          <Button variant="danger" onClick={logout} disabled={busy}>
+          <Button variant="danger" onClick={logout} loading={busy}>
             <LogOut size={18} />
             {busy ? 'در حال خروج…' : 'خروج از حساب'}
           </Button>

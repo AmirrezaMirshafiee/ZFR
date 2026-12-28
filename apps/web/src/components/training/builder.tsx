@@ -21,6 +21,8 @@ import { GripVertical, ArrowUp, ArrowDown, Copy, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import {
   programSchema,
+  cloneTrainingDays,
+  canPublishDays,
   type Program,
   type ProgramInput,
   type Exercise,
@@ -42,14 +44,16 @@ import {
   FileLink,
 } from './common';
 import { emptyDay } from './programs';
-const bodyOf = (p: Program): ProgramInput => ({
-  studentId: p.studentId,
-  title: p.title,
-  goal: p.goal,
-  startDate: p.startDate,
-  endDate: p.endDate,
-  days: p.days,
-});
+import { WodEditor } from './wod-editor';
+const bodyOf = (p: Program): ProgramInput =>
+  programSchema.parse({
+    studentId: p.studentId,
+    title: p.title,
+    goal: p.goal,
+    startDate: p.startDate,
+    endDate: p.endDate,
+    days: p.days,
+  });
 export function ProgramBuilder({ id, csrfToken }: { id: string; csrfToken: string }) {
   const resource = useResource<Program>(`/programs/${id}`);
   return resource.data ? (
@@ -92,8 +96,8 @@ function SortableItem({
 }
 function Builder({ initial, csrfToken }: { initial: Program; csrfToken: string }) {
   const router = useRouter();
-  const [savedSignature, setSavedSignature] = useState(JSON.stringify(bodyOf(initial)));
-  const [draft, setDraft] = useState<ProgramInput>(bodyOf(initial)),
+  const [savedSignature, setSavedSignature] = useState(() => JSON.stringify(bodyOf(initial)));
+  const [draft, setDraft] = useState<ProgramInput>(() => bodyOf(initial)),
     [state, setState] = useState(initial.state),
     [saving, setSaving] = useState(false),
     [error, setError] = useState(''),
@@ -122,7 +126,7 @@ function Builder({ initial, csrfToken }: { initial: Program; csrfToken: string }
     };
   }, []);
   useEffect(() => {
-    if (!dirty || saving || error || action || !programSchema.safeParse(draft).success) return;
+    if (!dirty || saving || error || action || !valid.success) return;
     const timer = setTimeout(() => {
       if (inflight.current) return;
       inflight.current = true;
@@ -146,7 +150,7 @@ function Builder({ initial, csrfToken }: { initial: Program; csrfToken: string }
         });
     }, 900);
     return () => clearTimeout(timer);
-  }, [draft, dirty, saving, error, action, csrfToken, initial.id]);
+  }, [draft, dirty, saving, error, action, csrfToken, initial.id, valid.success]);
   useEffect(() => {
     const unload = (e: BeforeUnloadEvent) => {
       if (dirty || saving) {
@@ -179,7 +183,7 @@ function Builder({ initial, csrfToken }: { initial: Program; csrfToken: string }
     dayUpdate(day.id, { items: arrayMove(day.items, from, to) });
   }
   async function run(kind: string, fn: () => Promise<void>) {
-    if (action || dirty || saving) return;
+    if (action || dirty || saving || inflight.current) return;
     setAction(kind);
     try {
       await fn();
@@ -212,7 +216,7 @@ function Builder({ initial, csrfToken }: { initial: Program; csrfToken: string }
             پیش‌نمایش
           </Button>
           <Button
-            disabled={controlsDisabled}
+            disabled={controlsDisabled || !canPublishDays(draft.days) || state === 'ready'}
             loading={action === 'ready'}
             onClick={() =>
               void run('ready', async () => {
@@ -231,7 +235,7 @@ function Builder({ initial, csrfToken }: { initial: Program; csrfToken: string }
           </Button>
           <Button
             variant="accent"
-            disabled={controlsDisabled || state !== 'ready'}
+            disabled={controlsDisabled || !canPublishDays(draft.days) || state !== 'ready'}
             loading={action === 'publish'}
             onClick={() =>
               void run('publish', async () => {
@@ -262,7 +266,9 @@ function Builder({ initial, csrfToken }: { initial: Program; csrfToken: string }
       )}
       {!valid.success && (
         <div className="form-error" role="alert">
-          {valid.error.issues[0]?.message}
+          {valid.error.issues[0]?.code === 'custom'
+            ? valid.error.issues[0].message
+            : 'فیلدهای برنامه را بررسی کنید. مقدارها باید در بازه مجاز باشند.'}
         </div>
       )}
       <div className="profile-tabs">
@@ -281,6 +287,7 @@ function Builder({ initial, csrfToken }: { initial: Program; csrfToken: string }
         <Button
           variant="ghost"
           disabled={controlsDisabled}
+          loading={action === 'template'}
           onClick={() =>
             void run('template', async () => {
               await api('/templates', {
@@ -297,6 +304,7 @@ function Builder({ initial, csrfToken }: { initial: Program; csrfToken: string }
         <Button
           variant="ghost"
           disabled={controlsDisabled}
+          loading={action === 'copy'}
           onClick={() =>
             void run('copy', async () => {
               const copy = await api<Program>(`/programs/${initial.id}/copy`, {
@@ -317,7 +325,7 @@ function Builder({ initial, csrfToken }: { initial: Program; csrfToken: string }
           <p className="muted">
             هر انتشار، نسخه و PDF مستقل دارد. دسترسی شاگرد طبق دوره عضویت فعال ثبت می‌شود.
           </p>
-          <Button variant="ghost" onClick={history.reload}>
+          <Button variant="ghost" loading={history.loading} onClick={history.reload}>
             تازه‌سازی وضعیت PDF
           </Button>
           {!history.data ? (
@@ -345,9 +353,10 @@ function Builder({ initial, csrfToken }: { initial: Program; csrfToken: string }
                   {v.pdfFileId && <FileLink id={v.pdfFileId} label="دریافت PDF" />}
                   {v.pdfStatus === 'failed' && (
                     <Button
-                      disabled={Boolean(action)}
+                      disabled={controlsDisabled}
+                      loading={action === `pdf-${v.id}`}
                       onClick={() =>
-                        void run('pdf', async () => {
+                        void run(`pdf-${v.id}`, async () => {
                           await api(`/versions/${v.id}/pdf/retry`, { method: 'POST', csrfToken });
                           history.reload();
                         })
@@ -393,6 +402,7 @@ function Builder({ initial, csrfToken }: { initial: Program; csrfToken: string }
                   />
                   <DateInput
                     name="endDate"
+                    minDate={draft.startDate}
                     label="پایان دوره"
                     value={draft.endDate}
                     onChange={(v) => setDraft((p) => ({ ...p, endDate: v }))}
@@ -419,10 +429,8 @@ function Builder({ initial, csrfToken }: { initial: Program; csrfToken: string }
                             days: [
                               ...p.days,
                               {
-                                ...d,
-                                id: crypto.randomUUID(),
+                                ...cloneTrainingDays([d], () => crypto.randomUUID())[0]!,
                                 date: null,
-                                items: d.items.map((i) => ({ ...i, id: crypto.randomUUID() })),
                               },
                             ],
                           }))
@@ -458,6 +466,8 @@ function Builder({ initial, csrfToken }: { initial: Program; csrfToken: string }
                       name={`date-${d.id}`}
                       label="تاریخ جلسه (اختیاری)"
                       required={false}
+                      minDate={draft.startDate}
+                      maxDate={draft.endDate >= draft.startDate ? draft.endDate : draft.startDate}
                       value={d.date || ''}
                       onChange={(v) => dayUpdate(d.id, { date: v || null })}
                     />
@@ -475,13 +485,14 @@ function Builder({ initial, csrfToken }: { initial: Program; csrfToken: string }
                         onChange={(e) => {
                           if (
                             e.target.checked &&
-                            d.items.length &&
+                            (d.items.length || d.blocks.length) &&
                             !window.confirm('حرکت‌های این روز حذف و روز استراحت شود؟')
                           )
                             return;
                           dayUpdate(d.id, {
                             isRest: e.target.checked,
                             items: e.target.checked ? [] : d.items,
+                            blocks: e.target.checked ? [] : d.blocks,
                           });
                         }}
                       />
@@ -577,7 +588,9 @@ function Builder({ initial, csrfToken }: { initial: Program; csrfToken: string }
                                         }
                                         min={key === 'sets' ? 1 : 0}
                                         max={key === 'sets' ? 30 : 1800}
-                                        maxLength={key === 'note' ? 1000 : 80}
+                                        maxLength={
+                                          key === 'note' ? 1000 : key === 'tempo' ? 40 : 80
+                                        }
                                         value={item[key]}
                                         required={['sets', 'reps', 'restSec'].includes(key)}
                                         onChange={(e) =>
@@ -588,7 +601,7 @@ function Builder({ initial, csrfToken }: { initial: Program; csrfToken: string }
                                                     ...i,
                                                     [key]:
                                                       key === 'sets' || key === 'restSec'
-                                                        ? Number(e.target.value)
+                                                        ? e.target.valueAsNumber
                                                         : e.target.value,
                                                   }
                                                 : i,
@@ -616,7 +629,11 @@ function Builder({ initial, csrfToken }: { initial: Program; csrfToken: string }
                       >
                         انتخاب حرکت برای این روز
                       </Button>
-                      {!d.items.length && (
+                      <WodEditor
+                        blocks={d.blocks}
+                        onChange={(blocks) => dayUpdate(d.id, { blocks })}
+                      />
+                      {!d.items.length && !d.blocks.length && (
                         <p className="muted">یک حرکت از بانک سمت چپ انتخاب کنید.</p>
                       )}
                     </>

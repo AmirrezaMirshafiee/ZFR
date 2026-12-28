@@ -1,7 +1,14 @@
 import { chromium } from 'playwright';
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
-import { programSchema, formatPersianDate, tehranDate, type ProgramInput } from '@zfr/shared';
+import {
+  programSchema,
+  wodLabels,
+  wodSummary,
+  formatPersianDate,
+  tehranDate,
+  type ProgramInput,
+} from '@zfr/shared';
 import { Version } from './models.js';
 import { PrivateFile, User } from '../../core/models.js';
 import type { FileStorage } from '../files/routes.js';
@@ -31,9 +38,9 @@ export async function renderProgramPdf(data: PdfData): Promise<Buffer> {
   const e = escapeHtml,
     p = data.snapshot;
   const html = `<!doctype html><html dir="rtl" lang="fa"><meta charset="utf-8"><title>${e(p.title)}</title><style>
-  @font-face{font-family:Estedad;src:url(data:font/ttf;base64,${font.toString('base64')})}*{box-sizing:border-box}body{font-family:Estedad,sans-serif;color:#18202a;font-size:11px;line-height:1.9;margin:0}header{display:flex;justify-content:space-between;align-items:center;border-bottom:3px solid #ff7e39;padding-bottom:12px}header img{width:75px}h1{font-size:25px}h2{font-size:18px;break-after:avoid;margin:25px 0 10px}.meta{display:flex;justify-content:space-between;background:#f3f4f6;padding:14px;border-radius:10px}p,td{white-space:pre-wrap;overflow-wrap:anywhere}table{width:100%;border-collapse:collapse;table-layout:fixed}th{background:#18202a;color:white;text-align:right}th,td{padding:10px 6px;border-bottom:1px solid #ddd}th:first-child{width:29%}tr{break-inside:avoid}thead{display:table-header-group}.note{border-right:3px solid #ff7e39;padding-right:10px}.rest{padding:18px;background:#f3f4f6}footer{margin-top:22px;border-top:1px solid #ddd;padding-top:10px;color:#666}@page{size:A4;margin:16mm 13mm 19mm}</style>
+  @font-face{font-family:Estedad;src:url(data:font/ttf;base64,${font.toString('base64')})}*{box-sizing:border-box}body{font-family:Estedad,sans-serif;color:#18202a;font-size:11px;line-height:1.75;margin:0}header{display:flex;justify-content:space-between;align-items:center;border-bottom:3px solid #ff7e39;padding-bottom:12px}header img{width:75px}h1{font-size:25px}.wod{break-inside:avoid}.wod .note{break-after:avoid}h3{break-after:avoid;font-size:15px}h2{font-size:18px;break-after:avoid;margin:25px 0 10px}.meta{display:flex;justify-content:space-between;background:#f3f4f6;padding:14px;border-radius:10px}p,td{white-space:pre-wrap;overflow-wrap:anywhere}table{width:100%;border-collapse:collapse;table-layout:fixed}th{background:#18202a;color:white;text-align:right}th,td{padding:8px 6px;border-bottom:1px solid #ddd}th:first-child{width:29%}tr{break-inside:avoid}thead{display:table-header-group}.note{break-after:avoid;border-right:3px solid #ff7e39;padding-right:10px}.rest{padding:18px;background:#f3f4f6}footer{margin-top:22px;border-top:1px solid #ddd;padding-top:10px;color:#666}@page{size:A4;margin:16mm 13mm 19mm}</style>
   <header><img src="data:image/png;base64,${logo.toString('base64')}" alt="تیم ظفر"><div><b>تیم ظفر</b><br>مربی: ${e(data.coachName)}</div></header><h1>${e(p.title)}</h1><div class="meta"><span>شاگرد: ${e(data.studentName)}</span><span>نسخه ${data.number.toLocaleString('fa-IR')}</span><span>${e(formatPersianDate(p.startDate))} تا ${e(formatPersianDate(p.endDate))}</span></div><p>${e(p.goal)}</p><p>تاریخ انتشار: ${e(formatPersianDate(tehranDate(new Date(data.publishedAt))))}</p>
-  ${p.days.map((d) => `<h2>${e(d.title)} ${d.date ? `· ${e(formatPersianDate(d.date))}` : ''}</h2><p class="note">${e(d.note)}</p>${d.isRest ? '<div class="rest">روز استراحت</div>' : `<table><thead><tr><th>حرکت</th><th>ست × تکرار</th><th>وزنه / تمپو</th><th>استراحت</th><th>توضیحات</th></tr></thead><tbody>${d.items.map((i) => `<tr><td>${e(i.nameSnapshot)}</td><td>${i.sets} × ${e(i.reps)}</td><td>${e(i.weight || '—')}<br>${e(i.tempo)}</td><td>${i.restSec} ثانیه</td><td>${e(i.note)}</td></tr>`).join('')}</tbody></table>`}`).join('')}
+  ${p.days.map((d) => `<h2>${e(d.title)} ${d.date ? `· ${e(formatPersianDate(d.date))}` : ''}</h2><p class="note">${e(d.note)}</p>${d.isRest ? '<div class="rest">روز استراحت</div>' : `${d.items.length ? `<table><thead><tr><th>حرکت</th><th>ست × تکرار</th><th>وزنه / تمپو</th><th>استراحت</th><th>توضیحات</th></tr></thead><tbody>${d.items.map((i) => `<tr><td>${e(i.nameSnapshot)}</td><td>${i.sets} × ${e(i.reps)}</td><td>${e(i.weight || '—')}<br>${e(i.tempo)}</td><td>${i.restSec} ثانیه</td><td>${e(i.note)}</td></tr>`).join('')}</tbody></table>` : ''}${(d.blocks ?? []).map((b) => `<section class="wod"><h3>${e(b.title)} · ${e(wodLabels[b.format])}</h3><p class="note">${e(wodSummary(b))}<br>${e(b.note)}</p><table><thead><tr><th>حرکت</th><th>تکرار / مسافت / کالری</th><th>وزنه / مقیاس</th><th>توضیحات</th></tr></thead><tbody>${b.items.map((i) => `<tr><td>${e(i.nameSnapshot)}</td><td>${e(i.reps)}</td><td>${e(i.weight || '—')}</td><td>${e(i.note)}</td></tr>`).join('')}</tbody></table></section>`).join('')}`}`).join('')}
   <footer>هر روز، یک قدم قوی‌تر · تیم ظفر · این فایل مربوط به نسخه ${data.number.toLocaleString('fa-IR')} است.</footer></html>`;
   const browser = await chromium.launch({
     ...(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {}),

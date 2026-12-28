@@ -11,6 +11,7 @@ export default [
       '**/next-env.d.ts',
       'zfr-docs/design/Design.html',
       'test-results/**',
+      'tmp/**',
       'playwright-report/**',
     ],
   },

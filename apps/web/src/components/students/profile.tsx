@@ -120,7 +120,7 @@ function AvatarEditor({
       <Button
         size="small"
         variant="secondary"
-        disabled={busy}
+        loading={busy}
         onClick={() => input.current?.click()}
       >
         <Camera size={16} />
@@ -144,7 +144,8 @@ function PrivateNotes({
     [error, setError] = useState(''),
     [busy, setBusy] = useState(false),
     [page, setPage] = useState(1),
-    [refresh, setRefresh] = useState(0);
+    [refresh, setRefresh] = useState(0),
+    [fetching, setFetching] = useState(true);
   useEffect(() => {
     let active = true;
     void api<NotesPage>(`/students/${studentId}/notes?page=${page}`)
@@ -156,6 +157,9 @@ function PrivateNotes({
       })
       .catch((e) => {
         if (active) setError(e.message);
+      })
+      .finally(() => {
+        if (active) setFetching(false);
       });
     return () => {
       active = false;
@@ -171,6 +175,7 @@ function PrivateNotes({
     try {
       await api(`/students/${studentId}/notes`, { method: 'POST', csrfToken, body: { text } });
       form.reset();
+      setFetching(true);
       setPage(1);
       setRefresh((value) => value + 1);
       onChanged();
@@ -193,12 +198,13 @@ function PrivateNotes({
             <TextAreaField
               label="یادداشت تازه"
               name="text"
+              disabled={busy}
               placeholder="نکته‌ای برای جلسه بعد…"
               rows={5}
               maxLength={5000}
               required
             />
-            <Button type="submit" disabled={busy}>
+            <Button type="submit" loading={busy}>
               {busy ? 'ذخیره…' : 'ذخیره یادداشت'}
             </Button>
           </ValidatedForm>
@@ -206,16 +212,24 @@ function PrivateNotes({
         {error && (
           <div className="form-error" role="alert">
             {error}
-            <Button size="small" variant="ghost" onClick={() => setRefresh((value) => value + 1)}>
+            <Button
+              size="small"
+              variant="ghost"
+              loading={fetching}
+              onClick={() => {
+                setFetching(true);
+                setRefresh((value) => value + 1);
+              }}
+            >
               تلاش دوباره
             </Button>
           </div>
         )}
       </div>
       <div className="notes-list">
-        {!data ? (
+        {fetching ? (
           <Skeleton />
-        ) : data.items.length ? (
+        ) : !data ? null : data.items.length ? (
           data.items.map((note) => (
             <article className="coach-note" key={note.id}>
               <header>
@@ -232,13 +246,27 @@ function PrivateNotes({
         )}
         {data && data.pages > 1 && (
           <div className="pagination">
-            <Button variant="ghost" disabled={page === 1} onClick={() => setPage(page - 1)}>
+            <Button
+              variant="ghost"
+              disabled={fetching || page === 1}
+              onClick={() => {
+                setFetching(true);
+                setPage(page - 1);
+              }}
+            >
               قبل
             </Button>
             <span>
               {page} / {data.pages}
             </span>
-            <Button variant="ghost" disabled={page >= data.pages} onClick={() => setPage(page + 1)}>
+            <Button
+              variant="ghost"
+              disabled={fetching || page >= data.pages}
+              onClick={() => {
+                setFetching(true);
+                setPage(page + 1);
+              }}
+            >
               بعد
             </Button>
           </div>
@@ -533,11 +561,7 @@ export function StudentDetail({
           </div>
         )}
         <div className="form-actions">
-          <Button
-            variant={action === 'archive' ? 'danger' : 'accent'}
-            onClick={act}
-            disabled={busy}
-          >
+          <Button variant={action === 'archive' ? 'danger' : 'accent'} onClick={act} loading={busy}>
             {busy ? 'در حال انجام…' : 'تأیید و ادامه'}
           </Button>
           <Button variant="ghost" disabled={busy} onClick={() => setAction(null)}>

@@ -47,7 +47,9 @@ export function Calendar() {
       >
         <DateInput name="from" label="از تاریخ" value={from} onChange={setFrom} />
         <DateInput name="to" label="تا تاریخ" value={to} onChange={setTo} />
-        <Button type="submit">نمایش تقویم</Button>
+        <Button type="submit" loading={data.loading}>
+          نمایش تقویم
+        </Button>
       </ValidatedForm>
       {error && (
         <p role="alert" className="form-error">
@@ -140,7 +142,7 @@ export function StudentVersion({ id }: { id: string }) {
         {r.data.pdfFileId ? (
           <FileLink id={r.data.pdfFileId} label="دریافت PDF" />
         ) : (
-          <Button variant="ghost" onClick={r.reload}>
+          <Button variant="ghost" loading={r.loading} onClick={r.reload}>
             {r.data.pdfStatus === 'failed' ? 'PDF فعلاً در دسترس نیست' : 'PDF در حال آماده‌سازی'} ·
             تازه‌سازی
           </Button>
@@ -161,7 +163,7 @@ export function Notifications() {
     <>
       <div className="page-heading">
         <h1>اعلان‌ها</h1>
-        <Button variant="secondary" onClick={r.reload}>
+        <Button variant="secondary" loading={r.loading} onClick={r.reload}>
           تازه‌سازی
         </Button>
       </div>

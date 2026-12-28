@@ -3,7 +3,7 @@ import { mkdir } from 'node:fs/promises';
 test('coach builds, sorts, autosaves and publishes two immutable program versions', async ({
   page,
 }, info) => {
-  test.setTimeout(150000);
+  test.setTimeout(240000);
   await page.goto('/login');
   await expect(page.getByLabel('شماره موبایل')).toBeEnabled();
   await page.getByLabel('شماره موبایل').fill('09120000001');
@@ -30,14 +30,11 @@ test('coach builds, sorts, autosaves and publishes two immutable program version
   await page.getByRole('button', { name: 'ساخت پیش‌نویس' }).click();
   await expect(page).toHaveURL(/\/coach\/programs\/[a-f0-9]+$/);
   const url = page.url();
-  const start = page.getByLabel('شروع دوره', { exact: true });
-  const originalDate = await start.inputValue();
-  await start.fill('۱۴۰۵/۱۳/۴۰');
-  await expect(start).toHaveAttribute('aria-invalid', 'true');
-  await expect(page.getByText('تاریخ شمسی معتبر وارد کنید.', { exact: true })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'آماده انتشار', exact: true })).toBeDisabled();
-  await start.fill(originalDate);
-  await expect(start).toHaveAttribute('aria-invalid', 'false');
+  const start = page.getByRole('button', { name: 'شروع دوره', exact: true });
+  await start.click();
+  await expect(page.getByRole('dialog').getByRole('grid')).toBeVisible();
+  await expect(page.locator('input[name=startDate]')).toHaveAttribute('type', 'hidden');
+  await page.getByRole('dialog').getByRole('button', { name: 'بستن' }).click();
   await page.getByRole('button', { name: `پرس آزمایشی ${info.project.name}` }).click();
   await page.getByRole('button', { name: `پرس آزمایشی ${info.project.name}` }).click();
   await expect(page.locator('.training-item')).toHaveCount(2);
@@ -50,6 +47,31 @@ test('coach builds, sorts, autosaves and publishes two immutable program version
   await expect(
     page.locator('.training-item').nth(1).getByLabel('تکرار', { exact: true }),
   ).toHaveValue('8');
+  for (const format of ['amrap', 'emom', 'tabata']) {
+    await page.getByLabel('قالب بخش تازه').selectOption(format);
+    await page.getByRole('button', { name: 'افزودن بخش WOD', exact: true }).click();
+    const block = page.locator('.wod-editor .wod-block').last();
+    await expect(
+      block.getByRole('option', { name: `پرس آزمایشی ${info.project.name}`, exact: true }),
+    ).toBeAttached();
+    await block
+      .getByLabel('حرکت WOD', { exact: true })
+      .selectOption({ label: `پرس آزمایشی ${info.project.name}` });
+    await block.getByRole('button', { name: 'افزودن حرکت به WOD', exact: true }).click();
+    await block.getByLabel('تکرار / مسافت / کالری').fill('۲۰۰ متر');
+  }
+  const tabata = page.locator('.wod-editor .wod-block').last();
+  await tabata.getByLabel('زمان استراحت (ثانیه)').fill('');
+  await expect(page.getByRole('button', { name: 'آماده انتشار', exact: true })).toBeDisabled();
+  await expect(tabata.getByLabel('زمان استراحت (ثانیه)')).toHaveValue('');
+  await tabata.getByLabel('زمان استراحت (ثانیه)').fill('10');
+  const emom = page.locator('.wod-editor .wod-block').nth(1);
+  await emom.getByLabel('مدت کل (ثانیه)').fill('601');
+  await expect(
+    page.getByText('مدت EMOM باید مضرب فاصله شروع باشد.', { exact: true }),
+  ).toBeVisible();
+  await expect(page.getByRole('button', { name: 'آماده انتشار', exact: true })).toBeDisabled();
+  await emom.getByLabel('مدت کل (ثانیه)').fill('600');
   await expect(page.getByRole('status').filter({ hasText: 'همه تغییرات ذخیره شد' })).toBeVisible();
   await page.getByRole('button', { name: 'آماده انتشار', exact: true }).click();
   await expect(page.getByRole('button', { name: 'انتشار نسخه', exact: true })).toBeEnabled();
@@ -73,6 +95,7 @@ test('coach builds, sorts, autosaves and publishes two immutable program version
       .getByRole('dialog')
       .getByRole('heading', { name: `برنامه قدرت ${info.project.name}`, exact: true }),
   ).toBeVisible();
+  await expect(page.getByRole('dialog').locator('.wod-block')).toHaveCount(3);
   await page.getByRole('dialog').getByRole('button', { name: 'بستن' }).click();
   await page.goto(url);
   await expect(page.getByLabel('عنوان برنامه', { exact: true })).toHaveValue(

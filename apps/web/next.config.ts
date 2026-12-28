@@ -10,7 +10,12 @@ if (!process.env.API_INTERNAL_URL && existsSync(rootEnv)) {
   const value = parseEnv(readFileSync(rootEnv, 'utf8')).API_INTERNAL_URL;
   if (value) process.env.API_INTERNAL_URL = value;
 }
+if (!process.env.SITE_URL && existsSync(rootEnv)) {
+  const value = parseEnv(readFileSync(rootEnv, 'utf8')).SITE_URL;
+  if (value) process.env.SITE_URL = value;
+}
 const config: NextConfig = {
+  poweredByHeader: false,
   devIndicators: false,
   transpilePackages: ['@zfr/shared'],
   async rewrites() {

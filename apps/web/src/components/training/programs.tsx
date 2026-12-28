@@ -18,6 +18,7 @@ export const emptyDay = (): TrainingDay => ({
   isRest: false,
   note: '',
   items: [],
+  blocks: [],
 });
 export function Programs({ csrfToken }: { csrfToken: string }) {
   const router = useRouter(),
@@ -106,7 +107,11 @@ export function Programs({ csrfToken }: { csrfToken: string }) {
         onOpenChange={(v) => {
           if (!busy) {
             setOpen(v);
-            if (!v) setTemplate('');
+            if (!v) {
+              setTemplate('');
+              setError('');
+              setStudent('');
+            }
           }
         }}
         title={template ? 'برنامه از روی الگو' : 'برنامه تازه'}
@@ -147,7 +152,13 @@ export function Programs({ csrfToken }: { csrfToken: string }) {
             )}
             <div className="form-grid">
               <DateInput name="start" label="شروع دوره" value={startDate} onChange={setStart} />
-              <DateInput name="end" label="پایان دوره" value={endDate} onChange={setEnd} />
+              <DateInput
+                name="end"
+                label="پایان دوره"
+                minDate={startDate}
+                value={endDate}
+                onChange={setEnd}
+              />
             </div>
             {error && (
               <div role="alert" className="form-error">

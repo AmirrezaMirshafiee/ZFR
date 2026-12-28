@@ -1,20 +1,40 @@
+import { connection } from 'next/server';
+import { siteUrl, siteDescription } from '@/lib/site';
 import type { Metadata, Viewport } from 'next';
 import localFont from 'next/font/local';
 import { Providers } from '@/components/providers';
+import '@daypicker/react/style.css';
 import './globals.css';
 const estedad = localFont({
-  src: '../../public/fonts/estedad.ttf',
+  src: '../../public/fonts/estedad.woff2',
   variable: '--font-estedad',
   display: 'swap',
   weight: '100 900',
 });
 export const metadata: Metadata = {
   title: { default: 'تیم ظفر | همراه مسیر تمرین شما', template: '%s | تیم ظفر' },
-  description: 'تیم ظفر؛ پنل اختصاصی ارسلان ظفر و شاگردان ورزشی',
+  metadataBase: new URL(siteUrl),
+  description: siteDescription,
+  robots: { index: false, follow: false },
+  openGraph: {
+    type: 'website',
+    locale: 'fa_IR',
+    siteName: 'تیم ظفر',
+    title: 'تیم ظفر | برنامه تمرینی با ارسلان ظفر',
+    description: siteDescription,
+    images: [{ url: '/images/back.jpg', alt: 'تیم ظفر؛ همراه مسیر تمرین' }],
+  },
+  twitter: {
+    card: 'summary_large_image',
+    title: 'تیم ظفر',
+    description: siteDescription,
+    images: ['/images/back.jpg'],
+  },
   appleWebApp: { capable: true, title: 'تیم ظفر', statusBarStyle: 'default' },
 };
 export const viewport: Viewport = { themeColor: '#0d1217', width: 'device-width', initialScale: 1 };
-export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
+export default async function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
+  await connection();
   return (
     <html lang="fa" dir="rtl" className={estedad.variable}>
       <body>

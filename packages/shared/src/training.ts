@@ -1,5 +1,9 @@
 import { z } from 'zod';
 import { dateOnlySchema, objectIdSchema } from './students';
+const trainingDate = dateOnlySchema.refine(
+  (value) => value >= '1900-01-01' && value <= '2100-12-31',
+  'تاریخ خارج از محدوده تقویم است.',
+);
 const text = (max: number) => z.string().trim().max(max);
 export const exerciseSchema = z
   .object({
@@ -14,7 +18,10 @@ export const exerciseSchema = z
     videoUrl: z
       .union([
         z.literal(''),
-        z.url().refine((v) => v.startsWith('https://'), 'لینک باید HTTPS باشد.'),
+        z
+          .url()
+          .max(2000)
+          .refine((v) => v.startsWith('https://'), 'لینک باید HTTPS باشد.'),
       ])
       .default(''),
   })
@@ -33,23 +40,123 @@ export const itemSchema = z
     mediaIds: z.array(objectIdSchema).max(5).default([]),
   })
   .strict();
+const blockBase = {
+  id: z.string().min(1).max(80),
+  title: text(120).min(1),
+  note: text(1000).default(''),
+  items: z.array(itemSchema).max(20),
+};
+const seconds = z.number().int().min(1).max(7200);
+export const wodBlockSchema = z
+  .discriminatedUnion('format', [
+    z.object({ ...blockBase, format: z.literal('amrap'), durationSec: seconds }).strict(),
+    z
+      .object({
+        ...blockBase,
+        format: z.literal('emom'),
+        durationSec: seconds,
+        intervalSec: z.number().int().min(10).max(600),
+      })
+      .strict(),
+    z
+      .object({
+        ...blockBase,
+        format: z.literal('tabata'),
+        rounds: z.number().int().min(1).max(100),
+        workSec: z.number().int().min(5).max(600),
+        restSec: z.number().int().min(0).max(600),
+      })
+      .strict(),
+    z
+      .object({
+        ...blockBase,
+        format: z.literal('for_time'),
+        rounds: z.number().int().min(1).max(100),
+        timeCapSec: seconds.nullable(),
+      })
+      .strict(),
+    z
+      .object({
+        ...blockBase,
+        format: z.literal('rounds'),
+        rounds: z.number().int().min(1).max(100),
+        restBetweenRoundsSec: z.number().int().min(0).max(1800),
+      })
+      .strict(),
+  ])
+  .superRefine((block, ctx) => {
+    if (block.format === 'emom' && block.durationSec % block.intervalSec !== 0)
+      ctx.addIssue({
+        code: 'custom',
+        path: ['durationSec'],
+        message: 'مدت EMOM باید مضرب فاصله شروع باشد.',
+      });
+    if (block.format === 'tabata' && block.rounds * (block.workSec + block.restSec) > 7200)
+      ctx.addIssue({
+        code: 'custom',
+        path: ['rounds'],
+        message: 'مدت بخش TABATA حداکثر دو ساعت است.',
+      });
+  });
+export type WodBlock = z.infer<typeof wodBlockSchema>;
+export const wodLabels: Record<WodBlock['format'], string> = {
+  amrap: 'AMRAP',
+  emom: 'EMOM',
+  tabata: 'TABATA',
+  for_time: 'FOR TIME',
+  rounds: 'راندی',
+};
+export function wodSummary(block: WodBlock): string {
+  const n = (v: number) => v.toLocaleString('fa-IR');
+  const duration = (s: number) =>
+    [s >= 60 ? `${n(Math.floor(s / 60))} دقیقه` : '', s % 60 ? `${n(s % 60)} ثانیه` : '']
+      .filter(Boolean)
+      .join(' و ');
+  switch (block.format) {
+    case 'amrap':
+      return `بیشترین راند یا تکرار در ${duration(block.durationSec)}`;
+    case 'emom':
+      return `${duration(block.durationSec)}؛ شروع هر ${n(block.intervalSec)} ثانیه؛ ${n(block.durationSec / block.intervalSec)} نوبت`;
+    case 'tabata':
+      return `${n(block.rounds)} دور؛ ${n(block.workSec)} ثانیه کار / ${n(block.restSec)} ثانیه استراحت`;
+    case 'for_time':
+      return `${n(block.rounds)} راند برای زمان${block.timeCapSec ? `؛ سقف ${duration(block.timeCapSec)}` : ''}`;
+    case 'rounds':
+      return `${n(block.rounds)} راند؛ ${n(block.restBetweenRoundsSec)} ثانیه استراحت بین راندها`;
+  }
+}
 export const daySchema = z
   .object({
     id: z.string().min(1).max(80),
     title: text(120).min(1),
     isRest: z.boolean().default(false),
-    date: dateOnlySchema.nullable().default(null),
+    date: trainingDate.nullable().default(null),
     note: text(2000).default(''),
     items: z.array(itemSchema).max(40),
+    blocks: z.array(wodBlockSchema).max(12).default([]),
   })
   .strict()
-  .refine((d) => !d.isRest || d.items.length === 0, 'روز استراحت نباید حرکت داشته باشد.');
+  .refine(
+    (d) => !d.isRest || (d.items.length === 0 && d.blocks.length === 0),
+    'روز استراحت نباید حرکت داشته باشد.',
+  );
 export const daysSchema = z
   .array(daySchema)
   .min(1)
   .max(31)
   .superRefine((days, ctx) => {
-    const ids = days.flatMap((d) => [d.id, ...d.items.map((i) => i.id)]);
+    const ids = days.flatMap((d) => [
+      d.id,
+      ...d.items.map((i) => i.id),
+      ...d.blocks.flatMap((b) => [b.id, ...b.items.map((i) => i.id)]),
+    ]);
+    if (
+      days.reduce(
+        (n, d) => n + d.items.length + d.blocks.reduce((v, b) => v + b.items.length, 0),
+        0,
+      ) > 300
+    )
+      ctx.addIssue({ code: 'custom', message: 'هر برنامه حداکثر ۳۰۰ حرکت دارد.' });
     if (new Set(ids).size !== ids.length)
       ctx.addIssue({ code: 'custom', message: 'شناسه روز و حرکت تکراری است.' });
   });
@@ -58,8 +165,8 @@ export const programSchema = z
     studentId: objectIdSchema,
     title: text(150).min(2),
     goal: text(1000).default(''),
-    startDate: dateOnlySchema,
-    endDate: dateOnlySchema,
+    startDate: trainingDate,
+    endDate: trainingDate,
     days: daysSchema,
   })
   .strict()
@@ -92,3 +199,25 @@ export type ProgramVersion = {
   pdfFileId: string | null;
   status: string;
 };
+
+export function trainingItems(day: { items: z.infer<typeof itemSchema>[]; blocks?: WodBlock[] }) {
+  return [...day.items, ...(day.blocks ?? []).flatMap((b) => b.items)];
+}
+export function canPublishDays(days: TrainingDay[]) {
+  return (
+    days.some((day) => !day.isRest && trainingItems(day).length > 0) &&
+    days.every((day) => day.blocks.every((block) => block.items.length > 0))
+  );
+}
+export function cloneTrainingDays(days: TrainingDay[], newId: () => string): TrainingDay[] {
+  return days.map((d) => ({
+    ...d,
+    id: newId(),
+    items: d.items.map((i) => ({ ...i, id: newId() })),
+    blocks: (d.blocks ?? []).map((b) => ({
+      ...b,
+      id: newId(),
+      items: b.items.map((i) => ({ ...i, id: newId() })),
+    })),
+  }));
+}

@@ -888,6 +888,141 @@ describe('training phase 4', () => {
     expect(published.status).toBe(200);
     return published.body;
   }
+  it('validates WOD movements and saves mixed blocks into immutable versions and independent copies', async () => {
+    const f = await fixture();
+    const blocks = [
+      { format: 'amrap', durationSec: 600 },
+      { format: 'emom', durationSec: 600, intervalSec: 60 },
+      { format: 'tabata', rounds: 8, workSec: 20, restSec: 10 },
+    ].map((format, index) => ({
+      ...format,
+      id: `wod${index}`,
+      title: 'بخش ترکیبی',
+      note: '',
+      items: [{ ...f.body.days[0]!.items[0], id: `move${index}` }],
+    }));
+    const body = { ...f.body, days: [{ ...f.body.days[0], items: [], blocks }] };
+    expect((await f.patch(`/programs/${f.program.id}`, { ...body, revision: 0 })).status).toBe(200);
+    const result = await publish(f, 1);
+    expect(result.version.snapshot.days[0].blocks).toEqual(blocks);
+    const copy = await f.post(`/programs/${f.program.id}/copy`, {
+      studentId: String(f.student._id),
+    });
+    expect(copy.status).toBe(201);
+    expect(copy.body.days[0].blocks[0].id).not.toBe('wod0');
+    expect(copy.body.days[0].blocks[0].items[0].id).not.toBe('move0');
+    const invalid = {
+      ...body,
+      days: [
+        {
+          ...body.days[0],
+          blocks: [
+            {
+              ...blocks[0],
+              items: [
+                { ...blocks[0]!.items[0], exerciseId: String(new mongoose.Types.ObjectId()) },
+              ],
+            },
+          ],
+        },
+      ],
+    };
+    expect((await f.post('/programs', invalid)).status).toBe(422);
+    const empty = await f.post('/programs', {
+      ...body,
+      days: [{ ...body.days[0], blocks: [{ ...blocks[0], items: [] }] }],
+    });
+    expect(empty.status).toBe(201);
+    expect((await f.post(`/programs/${empty.body.id}/ready`, { revision: 0 })).status).toBe(422);
+    expect((await Version.findById(result.version.id))!.snapshot.days[0].blocks).toEqual(blocks);
+  });
+  it('rejects missing bodies, mass assignment, injected queries and cross-origin training writes', async () => {
+    const f = await fixture();
+    const token = (await f.agent.get('/api/v1/auth/me')).body.csrfToken;
+    expect(
+      (
+        await f.agent
+          .patch(`/api/v1/programs/${f.program.id}`)
+          .set('Origin', origin)
+          .set('X-ZFR-CSRF', token)
+      ).status,
+    ).toBe(422);
+    expect(
+      (
+        await f.patch(`/programs/${f.program.id}`, {
+          ...f.body,
+          revision: 0,
+          state: 'published',
+          currentVersionId: String(new mongoose.Types.ObjectId()),
+        })
+      ).status,
+    ).toBe(422);
+    expect((await f.agent.get('/api/v1/exercises?q[$ne]=')).status).toBe(422);
+    expect((await f.agent.get('/api/v1/exercises?q=.*')).body.total).toBe(0);
+    expect((await f.agent.get('/api/v1/programs/not-an-id')).status).toBe(404);
+    expect(
+      (
+        await f.agent
+          .post('/api/v1/exercises')
+          .set('Origin', 'https://foreign.example')
+          .set('X-ZFR-CSRF', token)
+          .send({ nameFa: 'نام حرکت', primaryMuscle: 'پا' })
+      ).status,
+    ).toBe(403);
+    expect(
+      (
+        await f.agent
+          .post('/api/v1/exercises')
+          .set('Origin', origin)
+          .send({ nameFa: 'نام حرکت', primaryMuscle: 'پا' })
+      ).status,
+    ).toBe(403);
+    expect((await f.agent.get(`/api/v1/programs/${f.program.id}`)).body.state).toBe('draft');
+  });
+  it('grants WOD media only to the student with access to that immutable version', async () => {
+    const f = await fixture();
+    const file = await PrivateFile.create({
+      key: 'media/wod.jpg',
+      kind: 'media',
+      mime: 'image/jpeg',
+      size: 10,
+      uploadedBy: f.coach._id,
+    });
+    const body = {
+      ...f.body,
+      days: [
+        {
+          ...f.body.days[0],
+          items: [],
+          blocks: [
+            {
+              id: 'wod',
+              title: 'WOD',
+              format: 'amrap',
+              durationSec: 600,
+              note: '',
+              items: [{ ...f.body.days[0]!.items[0], mediaIds: [String(file._id)] }],
+            },
+          ],
+        },
+      ],
+    };
+    expect((await f.patch(`/programs/${f.program.id}`, { ...body, revision: 0 })).status).toBe(200);
+    const own = request.agent(app);
+    await login(own, '09123456780');
+    expect((await own.get(`/api/v1/files/${file._id}/url`)).status).toBe(404);
+    const result = await publish(f, 1);
+    await AccessGrant.create({
+      studentId: f.student._id,
+      versionId: result.version.id,
+      billingPeriodId: new mongoose.Types.ObjectId(),
+    });
+    expect((await own.get(`/api/v1/files/${file._id}/url`)).status).toBe(200);
+    await user('student', { mobile: '09123456781' });
+    const other = request.agent(app);
+    await login(other, '09123456781');
+    expect((await other.get(`/api/v1/files/${file._id}/url`)).status).toBe(404);
+  });
   it('publishes atomically, preserves v1 and its PDF when bank and draft change', async () => {
     const f = await fixture();
     const v1 = await publish(f, 0);
@@ -1170,5 +1305,68 @@ describe('provider-managed OTP', () => {
       ).status,
     ).toBe(422);
     expect(checks).toBe(1);
+  });
+});
+
+describe('defensive request boundaries', () => {
+  it('rejects operator injection and oversized JSON with sanitized responses', async () => {
+    await user('coach');
+    const injection = await request(app)
+      .post('/api/v1/auth/login')
+      .set('Origin', origin)
+      .send({ mobile: { $ne: null }, password: { $ne: null } });
+    expect(injection.status).toBe(422);
+    expect(await Session.countDocuments()).toBe(0);
+    const oversized = await request(app)
+      .post('/api/v1/auth/login')
+      .set('Origin', origin)
+      .send({ mobile: '09123456789', password: 'x'.repeat(530000) });
+    expect(oversized.status).toBe(413);
+    expect(oversized.body.error.code).toBe('TOO_LARGE');
+    expect(JSON.stringify(oversized.body)).not.toContain('stack');
+    expect(oversized.headers['x-robots-tag']).toContain('noindex');
+    expect(oversized.headers['cache-control']).toContain('no-store');
+  });
+  it('does not trust forged proxy IPs to bypass login throttling', async () => {
+    const mobile = '09120000111';
+    await user('student', { mobile });
+    for (let i = 0; i < 10; i++)
+      expect(
+        (
+          await request(app)
+            .post('/api/v1/auth/login')
+            .set('Origin', origin)
+            .set('X-Forwarded-For', `198.51.100.${i + 1}`)
+            .send({ mobile, password: 'wrong' })
+        ).status,
+      ).toBe(401);
+    expect(
+      (
+        await request(app)
+          .post('/api/v1/auth/login')
+          .set('Origin', origin)
+          .set('X-Forwarded-For', '203.0.113.99')
+          .send({ mobile, password })
+      ).status,
+    ).toBe(429);
+  });
+  it('rejects active document uploads even when a JPEG filename and MIME are supplied', async () => {
+    await user('coach');
+    const agent = request.agent(app),
+      auth = await login(agent);
+    for (const payload of [
+      '<svg xmlns="http://www.w3.org/2000/svg" onload="alert(1)"></svg>',
+      '<html><script>alert(1)</script></html>',
+    ]) {
+      const response = await agent
+        .post('/api/v1/files')
+        .set('Origin', origin)
+        .set('X-ZFR-CSRF', auth.body.csrfToken)
+        .field('kind', 'media')
+        .attach('file', Buffer.from(payload), { filename: 'image.jpg', contentType: 'image/jpeg' });
+      expect(response.status).toBe(422);
+    }
+    expect(await PrivateFile.countDocuments()).toBe(0);
+    expect(objects.size).toBe(0);
   });
 });

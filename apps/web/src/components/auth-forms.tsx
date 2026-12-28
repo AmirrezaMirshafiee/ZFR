@@ -3,15 +3,7 @@ import { ValidatedForm } from './ui/form';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState, useSyncExternalStore, type FormEvent } from 'react';
-import {
-  ArrowLeft,
-  ArrowRight,
-  KeyRound,
-  Smartphone,
-  LockKeyhole,
-  LoaderCircle,
-  Check,
-} from 'lucide-react';
+import { ArrowLeft, ArrowRight, KeyRound, Smartphone, LockKeyhole, Check } from 'lucide-react';
 import type { AuthResponse } from '@zfr/shared';
 import { loginSchema, changePasswordSchema, otpRequestSchema, otpVerifySchema } from '@zfr/shared';
 import { api, ApiError } from '@/lib/api';
@@ -91,12 +83,9 @@ export function LoginForm() {
           icon={<KeyRound size={20} />}
         />
         <ErrorMessage message={error} />
-        <Button variant="accent" disabled={busy} className="full-width" type="submit">
+        <Button variant="accent" loading={busy} className="full-width" type="submit">
           {busy ? (
-            <>
-              <LoaderCircle className="spin" size={20} />
-              در حال ورود…
-            </>
+            'در حال ورود…'
           ) : (
             <>
               ورود به حساب
@@ -186,6 +175,7 @@ export function ChangePasswordForm({ session }: { session: AuthResponse }) {
         <Field
           label={session.user.mustChangePassword ? 'رمز موقت' : 'رمز فعلی'}
           name="currentPassword"
+          maxLength={128}
           type="password"
           autoComplete="current-password"
           required
@@ -212,7 +202,7 @@ export function ChangePasswordForm({ session }: { session: AuthResponse }) {
           required
         />
         <ErrorMessage message={error} />
-        <Button type="submit" variant="accent" disabled={busy}>
+        <Button type="submit" variant="accent" loading={busy}>
           {busy ? 'در حال ذخیره…' : 'ذخیره و ورود'}
           <ArrowLeft size={20} />
         </Button>
@@ -338,7 +328,7 @@ export function ForgotPasswordForm() {
           </>
         )}
         <ErrorMessage message={error} />
-        <Button type="submit" variant="accent" disabled={busy}>
+        <Button type="submit" variant="accent" loading={busy}>
           {busy ? 'لطفاً صبر کنید…' : step === 'mobile' ? 'دریافت کد تأیید' : 'ثبت رمز جدید'}
           <LockKeyhole size={18} />
         </Button>

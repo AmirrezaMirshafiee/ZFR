@@ -25,7 +25,10 @@ export default defineConfig({
       timeout: 120000,
     },
     {
-      command: 'npm run dev -w @zfr/web -- --port 3001',
+      command:
+        process.env.E2E_PRODUCTION === '1'
+          ? 'npm run start -w @zfr/web -- --port 3001'
+          : 'npm run dev -w @zfr/web -- --port 3001',
       url: 'http://localhost:3001/login',
       env: { API_INTERNAL_URL: 'http://127.0.0.1:4001' },
       reuseExistingServer: false,

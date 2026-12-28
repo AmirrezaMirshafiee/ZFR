@@ -12,7 +12,7 @@ export function Field({
   type,
   ...props
 }: ComponentProps<'input'> & { label: string; hint?: string; error?: string; icon?: ReactNode }) {
-  const { binding, validationError } = useFieldBinding(props);
+  const { binding, validationError } = useFieldBinding({ ...props, type });
   error = error || validationError;
   const id = useId(),
     [visible, setVisible] = useState(false);
@@ -27,6 +27,9 @@ export function Field({
           aria-invalid={Boolean(error)}
           aria-describedby={hint || error ? `${id}-hint` : undefined}
           {...props}
+          {...(type === 'number' && typeof props.value === 'number' && !Number.isFinite(props.value)
+            ? { value: '' }
+            : {})}
           {...binding}
           onChange={(event) => {
             void binding.onChange?.(event);
