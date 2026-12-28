@@ -1,11 +1,12 @@
 'use client';
 import { useState } from 'react';
 import { ArrowDown, ArrowUp, Trash2 } from 'lucide-react';
-import { wodLabels, wodSummary, wodBlockSchema, type WodBlock, type Exercise } from '@zfr/shared';
+import { wodLabels, wodSummary, wodBlockSchema, type WodBlock } from '@zfr/shared';
 import { Button } from '../ui/button';
-import { Field } from '../ui/field';
-import { SelectField } from '../students/editor';
-import { useResource, LoadState } from './common';
+import { Field, SelectField } from '../ui/field';
+
+import { panelApi, resource as queryResource } from '@/store/data';
+import { useSearchTerm, LoadState } from './common';
 
 type Format = WodBlock['format'];
 function newBlock(format: Format): WodBlock {
@@ -38,7 +39,8 @@ function MovementPicker({
 }) {
   const [q, setQ] = useState(''),
     [selected, setSelected] = useState('');
-  const resource = useResource<{ items: Exercise[] }>(`/exercises?q=${encodeURIComponent(q)}`);
+  const term = useSearchTerm(q);
+  const resource = queryResource(panelApi.useExercisesQuery({ q: term }));
   return (
     <div className="wod-picker">
       <Field
@@ -50,7 +52,12 @@ function MovementPicker({
           setSelected('');
         }}
       />
-      <SelectField label="حرکت WOD" value={selected} onChange={(e) => setSelected(e.target.value)}>
+      <SelectField
+        disabled={term !== q.trim() || !resource.data}
+        label="حرکت WOD"
+        value={selected}
+        onChange={(e) => setSelected(e.target.value)}
+      >
         <option value="">انتخاب حرکت از بانک…</option>
         {resource.data?.items.map((ex) => (
           <option key={ex.id} value={ex.id}>
@@ -61,7 +68,7 @@ function MovementPicker({
       {!resource.data && <LoadState error={resource.error} reload={resource.reload} />}
       <Button
         variant="secondary"
-        disabled={!selected || !resource.data || block.items.length >= 20}
+        disabled={term !== q.trim() || !selected || !resource.data || block.items.length >= 20}
         onClick={() => {
           const ex = resource.data?.items.find((i) => i.id === selected);
           if (!ex) return;

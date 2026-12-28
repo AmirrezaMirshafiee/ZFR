@@ -1,3 +1,4 @@
+import { listQuery, order, search } from '../../core/list.js';
 import { Router } from 'express';
 import mongoose, { type ClientSession } from 'mongoose';
 import { randomBytes } from 'node:crypto';
@@ -120,7 +121,7 @@ export function studentsRouter() {
       },
       { $unwind: '$account' },
       { $match: match },
-      { $sort: { createdAt: -1, _id: -1 } },
+      { $sort: order(query.sort, 'searchName') },
       {
         $facet: {
           items: [
@@ -245,11 +246,11 @@ export function studentsRouter() {
   router.get('/:id/notes', async (req, res) => {
     const id = studentId(req.params.id);
     await loadStudent(id);
-    const { page } = studentListSchema.pick({ page: true }).parse(req.query);
-    const filter = { studentId: id };
+    const { page, q, sort } = listQuery.parse(req.query);
+    const filter = { studentId: id, ...search(q, 'text', 'authorName') };
     const [notes, total] = await Promise.all([
       CoachNote.find(filter)
-        .sort({ createdAt: -1, _id: -1 })
+        .sort(order(sort, 'authorName'))
         .skip((page - 1) * 20)
         .limit(20),
       CoachNote.countDocuments(filter),

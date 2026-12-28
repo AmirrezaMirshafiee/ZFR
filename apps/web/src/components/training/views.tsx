@@ -1,28 +1,22 @@
 'use client';
 import Link from 'next/link';
-import { useState } from 'react';
-import { tehranDate, addDays, formatPersianDate, type ProgramVersion } from '@zfr/shared';
+
+import { tehranDate, addDays, formatPersianDate } from '@zfr/shared';
 import { Button } from '../ui/button';
-import { ValidatedForm } from '../ui/form';
+import { panelApi, resource } from '@/store/data';
+import { ListControls, Pagination, useList, statusFilter, pdfFilter } from '../ui/list-controls';
 import { EmptyState } from '../ui/states';
-import { DateInput, useResource, LoadState, ProgramPreview, FileLink, stateLabel } from './common';
+import { LoadState, ProgramPreview, FileLink, stateLabel } from './common';
 export function Calendar() {
-  const [from, setFrom] = useState(tehranDate()),
-    [to, setTo] = useState(addDays(tehranDate(), 30)),
-    [range, setRange] = useState({ from, to }),
-    [error, setError] = useState('');
-  const data = useResource<{
-    items: {
-      programId: string;
-      dayTitle: string;
-      title: string;
-      date: string;
-      isRest: boolean;
-      state: string;
-    }[];
-    truncated: boolean;
-  }>(`/calendar?from=${range.from}&to=${range.to}`);
+  const list = useList('calendar', {
+    from: tehranDate(),
+    to: addDays(tehranDate(), 30),
+    sort: 'oldest',
+    kind: 'all',
+  });
+  const data = resource(panelApi.useCalendarQuery(list.params));
   const dates = Array.from(new Set(data.data?.items.map((i) => i.date))).sort();
+  if (list.params.sort === 'newest') dates.reverse();
   return (
     <>
       <div className="page-heading">
@@ -34,28 +28,20 @@ export function Calendar() {
           </p>
         </div>
       </div>
-      <ValidatedForm
-        className="card training-filters"
-        onSubmit={() => {
-          if (!from || !to || to < from || (Date.parse(to) - Date.parse(from)) / 86400000 > 93) {
-            setError('بازه معتبر تا ۹۳ روز انتخاب کنید.');
-            return;
-          }
-          setRange({ from, to });
-          setError('');
-        }}
-      >
-        <DateInput name="from" label="از تاریخ" value={from} onChange={setFrom} />
-        <DateInput name="to" label="تا تاریخ" value={to} onChange={setTo} />
-        <Button type="submit" loading={data.loading}>
-          نمایش تقویم
-        </Button>
-      </ValidatedForm>
-      {error && (
-        <p role="alert" className="form-error">
-          {error}
-        </p>
-      )}
+      <ListControls
+        calendar
+        list={list}
+        busy={data.loading}
+        label="فیلتر جلسات"
+        placeholder="نام برنامه یا جلسه…"
+        filters={[
+          {
+            name: 'kind',
+            label: 'نوع جلسه',
+            options: { all: 'همه جلسات', training: 'تمرین', rest: 'استراحت' },
+          },
+        ]}
+      />
       {!data.data ? (
         <LoadState error={data.error} reload={data.reload} />
       ) : (
@@ -95,7 +81,8 @@ export function Calendar() {
   );
 }
 export function StudentPrograms() {
-  const r = useResource<{ items: ProgramVersion[] }>('/me/programs');
+  const list = useList('myPrograms');
+  const r = resource(panelApi.useMyProgramsQuery(list.params));
   return (
     <>
       <div className="page-heading">
@@ -105,6 +92,14 @@ export function StudentPrograms() {
           <p className="muted">نسخه‌هایی که دسترسی آن‌ها برای شما ثبت شده است.</p>
         </div>
       </div>
+      <ListControls
+        list={list}
+        busy={r.loading}
+        label="فیلتر برنامه‌های من"
+        placeholder="عنوان برنامه یا هدف…"
+        alphabetical
+        filters={[statusFilter, pdfFilter]}
+      />
       {!r.data ? (
         <LoadState error={r.error} reload={r.reload} />
       ) : r.data.items.length ? (
@@ -123,15 +118,16 @@ export function StudentPrograms() {
           ))}
         </div>
       ) : (
-        <EmptyState title="هنوز برنامه‌ای در دسترس نیست">
+        <EmptyState title={list.filtered ? 'برنامه‌ای پیدا نشد' : 'هنوز برنامه‌ای در دسترس نیست'}>
           پس از انتشار برنامه و ثبت دسترسی دوره توسط مربی، برنامه اینجا نمایش داده می‌شود.
         </EmptyState>
       )}
+      <Pagination list={list} data={r.data} busy={r.loading} />
     </>
   );
 }
 export function StudentVersion({ id }: { id: string }) {
-  const r = useResource<ProgramVersion>(`/me/versions/${id}`);
+  const r = resource(panelApi.useMyVersionQuery(id));
   if (!r.data) return <LoadState error={r.error} reload={r.reload} />;
   return (
     <section className="card">
@@ -156,9 +152,8 @@ export function StudentVersion({ id }: { id: string }) {
   );
 }
 export function Notifications() {
-  const r = useResource<{
-    items: { id: string; type: string; message: string; createdAt: string }[];
-  }>('/notifications');
+  const list = useList('notifications');
+  const r = resource(panelApi.useNotificationsQuery(list.params));
   return (
     <>
       <div className="page-heading">
@@ -167,6 +162,19 @@ export function Notifications() {
           تازه‌سازی
         </Button>
       </div>
+      <ListControls
+        list={list}
+        busy={r.loading}
+        label="فیلتر اعلان‌ها"
+        placeholder="متن اعلان…"
+        filters={[
+          {
+            name: 'kind',
+            label: 'نوع اعلان',
+            options: { all: 'همه اعلان‌ها', program: 'برنامه تازه', failed: 'نیاز به بررسی' },
+          },
+        ]}
+      />
       {!r.data ? (
         <LoadState error={r.error} reload={r.reload} />
       ) : r.data.items.length ? (
@@ -182,10 +190,11 @@ export function Notifications() {
           </article>
         ))
       ) : (
-        <EmptyState title="اعلان تازه‌ای ندارید">
+        <EmptyState title={list.filtered ? 'اعلانی پیدا نشد' : 'اعلان تازه‌ای ندارید'}>
           انتشار برنامه و وضعیت فایل‌ها در این بخش اطلاع داده می‌شود.
         </EmptyState>
       )}
+      <Pagination list={list} data={r.data} busy={r.loading} />
     </>
   );
 }

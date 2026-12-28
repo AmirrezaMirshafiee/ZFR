@@ -1,3 +1,4 @@
+import { listQuery, byName, order, search, pageResult, literalSearch } from '../../core/list.js';
 import { Router } from 'express';
 import mongoose from 'mongoose';
 import { z } from 'zod';
@@ -34,14 +35,26 @@ const id = (value: unknown) => {
   return p.data;
 };
 const revision = z.object({ revision: z.number().int().min(0) }).strict();
-const pageSchema = z
-  .object({
-    page: z.coerce.number().int().min(1).max(1000).default(1),
-    q: z.string().max(80).default(''),
-    muscle: z.string().max(80).default(''),
-    studentId: objectIdSchema.optional(),
-  })
-  .strict();
+const exerciseQuery = listQuery.extend({
+  sort: byName,
+  muscle: listQuery.shape.q,
+  difficulty: z.enum(['beginner', 'intermediate', 'advanced']).optional(),
+});
+const programQuery = listQuery.extend({
+  sort: byName,
+  studentId: objectIdSchema.optional(),
+  state: z.enum(['draft', 'ready', 'published']).optional(),
+});
+const versionQuery = listQuery.extend({
+  sort: byName,
+  status: z.enum(['published', 'superseded']).optional(),
+  pdf: z.enum(['ready', 'failed', 'queued']).optional(),
+});
+const versionFilter = (q: z.infer<typeof versionQuery>) => ({
+  ...search(q.q, 'snapshot.title', 'snapshot.goal', 'studentName', 'coachName'),
+  ...(q.status ? { status: q.status } : {}),
+  ...(q.pdf ? { pdfStatus: q.pdf } : {}),
+});
 const view = (doc: { toObject: () => Record<string, unknown> }) => {
   const { _id, __v: _, ...data } = doc.toObject();
   void _;
@@ -82,17 +95,16 @@ export function trainingRouter() {
   const r = Router();
   r.use(['/exercises', '/programs', '/templates', '/calendar', '/versions'], requireRole('coach'));
   r.get('/exercises', async (req, res) => {
-    const q = pageSchema.parse(req.query);
+    const q = exerciseQuery.parse(req.query);
     const filter = {
       archivedAt: null,
-      ...(q.q
-        ? { searchName: { $regex: normalizeSearch(q.q).replace(/[.*+?^${}()|[\]\\]/g, '\\$&') } }
-        : {}),
-      ...(q.muscle ? { primaryMuscle: q.muscle } : {}),
+      ...search(q.q, 'searchName', 'equipment', 'primaryMuscle'),
+      ...(q.muscle ? { primaryMuscle: literalSearch(q.muscle) } : {}),
+      ...(q.difficulty ? { difficulty: q.difficulty } : {}),
     };
     const [items, total] = await Promise.all([
       ExerciseModel.find(filter)
-        .sort({ _id: -1 })
+        .sort(order(q.sort, 'searchName'))
         .skip((q.page - 1) * 30)
         .limit(30),
       ExerciseModel.countDocuments(filter),
@@ -139,11 +151,15 @@ export function trainingRouter() {
     res.json(view(doc));
   });
   r.get('/programs', async (req, res) => {
-    const q = pageSchema.parse(req.query),
-      filter = q.studentId ? { studentId: q.studentId } : {};
+    const q = programQuery.parse(req.query),
+      filter = {
+        ...(q.studentId ? { studentId: q.studentId } : {}),
+        ...search(q.q, 'title', 'goal'),
+        ...(q.state ? { state: q.state } : {}),
+      };
     const [items, total] = await Promise.all([
       Assignment.find(filter)
-        .sort({ updatedAt: -1, _id: -1 })
+        .sort(order(q.sort, 'title', 'updatedAt'))
         .skip((q.page - 1) * 30)
         .limit(30),
       Assignment.countDocuments(filter),
@@ -259,15 +275,18 @@ export function trainingRouter() {
       });
       res.json(output);
     });
-  r.get('/programs/:id/versions', async (req, res) =>
-    res.json({
-      items: (
-        await Version.find({ assignmentId: id(req.params.id) })
-          .sort({ number: -1 })
-          .limit(100)
-      ).map(view),
-    }),
-  );
+  r.get('/programs/:id/versions', async (req, res) => {
+    const q = versionQuery.parse(req.query);
+    const filter = { assignmentId: id(req.params.id), ...versionFilter(q) };
+    const [versions, total] = await Promise.all([
+      Version.find(filter)
+        .sort(order(q.sort, 'snapshot.title', 'number'))
+        .skip((q.page - 1) * 30)
+        .limit(30),
+      Version.countDocuments(filter),
+    ]);
+    res.json(pageResult(versions.map(view), total, q.page));
+  });
   r.post('/programs/:id/copy', csrf, async (req, res) => {
     const b = z.object({ studentId: objectIdSchema }).strict().parse(req.body),
       a = await Assignment.findById(id(req.params.id));
@@ -286,9 +305,18 @@ export function trainingRouter() {
       ),
     );
   });
-  r.get('/templates', async (_req, res) =>
-    res.json({ items: (await Template.find().sort({ updatedAt: -1 }).limit(100)).map(view) }),
-  );
+  r.get('/templates', async (req, res) => {
+    const q = listQuery.extend({ sort: byName }).parse(req.query);
+    const filter = search(q.q, 'title');
+    const [items, total] = await Promise.all([
+      Template.find(filter)
+        .sort(order(q.sort, 'title', 'updatedAt'))
+        .skip((q.page - 1) * 30)
+        .limit(30),
+      Template.countDocuments(filter),
+    ]);
+    res.json(pageResult(items.map(view), total, q.page));
+  });
   r.post('/templates', csrf, async (req, res) =>
     res.status(201).json(view(await Template.create(templateSchema.parse(req.body)))),
   );
@@ -309,29 +337,42 @@ export function trainingRouter() {
     res.status(201).json(view(await Assignment.create(body)));
   });
   r.get('/calendar', async (req, res) => {
-    const b = z.object({ from: dateOnlySchema, to: dateOnlySchema }).strict().parse(req.query);
+    const b = listQuery
+      .omit({ page: true })
+      .extend({
+        from: dateOnlySchema,
+        to: dateOnlySchema,
+        kind: z.enum(['rest', 'training']).optional(),
+      })
+      .parse(req.query);
     if (b.to < b.from || (Date.parse(b.to) - Date.parse(b.from)) / 86400000 > 93)
       throw new AppError(422, 'VALIDATION', 'بازه تقویم حداکثر ۹۳ روز است.');
-    const programs = await Assignment.find({
-      startDate: { $lte: b.to },
-      endDate: { $gte: b.from },
-    }).limit(500);
-    res.json({
-      items: programs.flatMap((p) =>
-        (p.days as ProgramInput['days'])
-          .filter((d) => d.date && d.date >= b.from && d.date <= b.to)
-          .map((d) => ({
-            programId: String(p._id),
-            studentId: String(p.studentId),
-            title: p.title,
-            dayTitle: d.title,
-            date: d.date,
-            isRest: d.isRest,
-            state: p.state,
-          })),
-      ),
-      truncated: programs.length === 500,
-    });
+    const items = await Assignment.aggregate([
+      { $match: { startDate: { $lte: b.to }, endDate: { $gte: b.from } } },
+      { $unwind: '$days' },
+      {
+        $match: {
+          'days.date': { $gte: b.from, $lte: b.to },
+          ...search(b.q, 'title', 'days.title'),
+          ...(b.kind ? { 'days.isRest': b.kind === 'rest' } : {}),
+        },
+      },
+      { $sort: { 'days.date': b.sort === 'oldest' ? 1 : -1, _id: 1, 'days.id': 1 } },
+      { $limit: 501 },
+      {
+        $project: {
+          _id: 0,
+          programId: { $toString: '$_id' },
+          studentId: { $toString: '$studentId' },
+          title: 1,
+          dayTitle: '$days.title',
+          date: '$days.date',
+          isRest: '$days.isRest',
+          state: 1,
+        },
+      },
+    ]);
+    res.json({ items: items.slice(0, 500), truncated: items.length > 500 });
   });
   r.post('/versions/:id/pdf/retry', csrf, async (req, res) => {
     const v = await Version.findOne({ _id: id(req.params.id), pdfStatus: 'failed' });
@@ -360,13 +401,20 @@ export function studentTrainingRouter() {
   r.use(requireRole('student'));
   r.get('/programs', async (req, res) => {
     const grants = await AccessGrant.find({ studentId: principal(req).user.id });
-    const versions = await Version.find({
+    const q = versionQuery.parse(req.query);
+    const filter = {
       _id: { $in: grants.map((g) => g.versionId) },
       studentId: principal(req).user.id,
-    })
-      .sort({ publishedAt: -1 })
-      .limit(100);
-    res.json({ items: versions.map(view) });
+      ...versionFilter(q),
+    };
+    const [versions, total] = await Promise.all([
+      Version.find(filter)
+        .sort(order(q.sort, 'snapshot.title', 'publishedAt'))
+        .skip((q.page - 1) * 30)
+        .limit(30),
+      Version.countDocuments(filter),
+    ]);
+    res.json(pageResult(versions.map(view), total, q.page));
   });
   r.get('/versions/:id', async (req, res) => {
     const versionId = id(req.params.id),
@@ -381,14 +429,25 @@ export function studentTrainingRouter() {
 }
 export function notificationRouter() {
   const r = Router();
-  r.get('/', async (req, res) =>
-    res.json({
-      items: (
-        await Notification.find({ userId: principal(req).user.id })
-          .sort({ _id: -1 })
-          .limit(100)
-      ).map(view),
-    }),
-  );
+  r.get('/', async (req, res) => {
+    const q = listQuery.extend({ kind: z.enum(['failed', 'program']).optional() }).parse(req.query);
+    const filter = {
+      userId: principal(req).user.id,
+      ...search(q.q, 'message'),
+      ...(q.kind
+        ? {
+            type: q.kind === 'failed' ? { $in: ['pdf.failed', 'sms.failed'] } : 'program.published',
+          }
+        : {}),
+    };
+    const [items, total] = await Promise.all([
+      Notification.find(filter)
+        .sort(order(q.sort, 'message'))
+        .skip((q.page - 1) * 30)
+        .limit(30),
+      Notification.countDocuments(filter),
+    ]);
+    res.json(pageResult(items.map(view), total, q.page));
+  });
   return r;
 }

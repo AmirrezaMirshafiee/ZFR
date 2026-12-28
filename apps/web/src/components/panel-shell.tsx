@@ -1,7 +1,8 @@
 'use client';
+import { useCommand } from '@/store/commands';
 import Link from 'next/link';
 import Image from 'next/image';
-import { usePathname, useRouter } from 'next/navigation';
+import { usePathname } from 'next/navigation';
 import { useState, type ReactNode } from 'react';
 import {
   LayoutDashboard,
@@ -23,7 +24,7 @@ import {
 } from 'lucide-react';
 import type { AuthResponse } from '@zfr/shared';
 import { toast } from 'sonner';
-import { api } from '@/lib/api';
+import { ThemeToggle } from './ui/theme-toggle';
 import { Button } from './ui/button';
 import { Dialog } from './ui/dialog';
 const coachLinks = [
@@ -60,22 +61,8 @@ export function PanelShell({
           (link) =>
             session.user.role === 'coach' || ['/coach', '/coach/account'].includes(link.href || ''),
         );
-  const pathname = usePathname(),
-    router = useRouter(),
-    [busy, setBusy] = useState(false);
-  async function logout() {
-    setBusy(true);
-    try {
-      await api('/auth/logout', { method: 'POST', csrfToken: session.csrfToken });
-      if ('caches' in window)
-        await Promise.all((await caches.keys()).map((key) => caches.delete(key)));
-      router.replace('/login');
-      router.refresh();
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'خروج انجام نشد.');
-      setBusy(false);
-    }
-  }
+  const pathname = usePathname();
+  const { busy, logout } = useLogout(session.csrfToken);
   const nav = (
     <nav className="side-nav" aria-label="منوی اصلی">
       {links.map(({ title, href, icon: Icon }) =>
@@ -171,6 +158,7 @@ export function PanelShell({
           </div>
           <div className="topbar-actions">
             <time>{date}</time>
+            <ThemeToggle />
             <Link
               href={student ? '/student/account' : '/coach/account'}
               className="avatar"
@@ -213,21 +201,24 @@ export function PanelShell({
     </div>
   );
 }
-export function AccountCard({ session }: { session: AuthResponse }) {
-  const [busy, setBusy] = useState(false),
-    router = useRouter();
+function useLogout(csrfToken: string) {
+  const api = useCommand();
+  const [busy, setBusy] = useState(false);
   async function logout() {
     setBusy(true);
     try {
-      await api('/auth/logout', { method: 'POST', csrfToken: session.csrfToken });
-      if ('caches' in window) await Promise.all((await caches.keys()).map((k) => caches.delete(k)));
-      router.replace('/login');
-      router.refresh();
-    } catch {
-      toast.error('خروج انجام نشد. دوباره تلاش کنید.');
+      await api('/auth/logout', { method: 'POST', csrfToken });
+      // Drop the Next router cache and local state along with the Redux session.
+      window.location.replace('/login');
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'خروج انجام نشد. دوباره تلاش کنید.');
       setBusy(false);
     }
   }
+  return { busy, logout };
+}
+export function AccountCard({ session }: { session: AuthResponse }) {
+  const { busy, logout } = useLogout(session.csrfToken);
   return (
     <div className="account-grid">
       <section className="card account-profile">

@@ -1,4 +1,5 @@
 'use client';
+import { useCommand } from '@/store/commands';
 import { ValidatedForm } from './ui/form';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -6,7 +7,7 @@ import { useState, useSyncExternalStore, type FormEvent } from 'react';
 import { ArrowLeft, ArrowRight, KeyRound, Smartphone, LockKeyhole, Check } from 'lucide-react';
 import type { AuthResponse } from '@zfr/shared';
 import { loginSchema, changePasswordSchema, otpRequestSchema, otpVerifySchema } from '@zfr/shared';
-import { api, ApiError } from '@/lib/api';
+import { ApiError } from '@/lib/api';
 import { Button } from './ui/button';
 import { Field } from './ui/field';
 
@@ -35,6 +36,7 @@ function ErrorMessage({ message }: { message: string }) {
 const messageOf = (error: unknown) =>
   error instanceof Error ? error.message : 'خطایی رخ داد. دوباره تلاش کنید.';
 export function LoginForm() {
+  const api = useCommand();
   const ready = useHydrated();
   const router = useRouter(),
     [error, setError] = useState(''),
@@ -135,6 +137,7 @@ function PasswordMeter({ password }: { password: string }) {
   );
 }
 export function ChangePasswordForm({ session }: { session: AuthResponse }) {
+  const api = useCommand();
   const ready = useHydrated();
   const router = useRouter(),
     [password, setPassword] = useState(''),
@@ -211,6 +214,7 @@ export function ChangePasswordForm({ session }: { session: AuthResponse }) {
   );
 }
 export function ForgotPasswordForm() {
+  const api = useCommand();
   const ready = useHydrated();
   const [mobile, setMobile] = useState(''),
     [step, setStep] = useState<'mobile' | 'code' | 'done'>('mobile'),
@@ -342,6 +346,7 @@ export function ForgotPasswordForm() {
 }
 
 export function OtpLoginForm() {
+  const api = useCommand();
   const router = useRouter(),
     ready = useHydrated();
   const [mobile, setMobile] = useState(''),

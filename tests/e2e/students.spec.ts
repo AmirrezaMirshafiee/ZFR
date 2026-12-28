@@ -129,11 +129,13 @@ test('coach creates and manages a student; student edits own profile without see
   await expect(page.locator('.coach-note')).toContainText('نکته محرمانه برای جلسه بعد');
   await expect(page.getByLabel('یادداشت تازه')).toHaveCount(0);
   await page.getByRole('link', { name: 'بازگشت به شاگردان' }).click();
-  await page.getByLabel('جست‌وجو', { exact: true }).fill(mobile);
-  await page.getByRole('button', { name: 'اعمال فیلتر' }).click();
+  const filters = page.getByRole('search', { name: 'فیلتر شاگردان' });
+  await filters.getByRole('searchbox').fill(mobile);
+  await filters.getByRole('button', { name: 'اعمال فیلتر' }).click();
   await expect(page.getByRole('heading', { name: 'شاگردی با این مشخصات پیدا نشد' })).toBeVisible();
-  await page.getByLabel('وضعیت حساب').selectOption('archived');
-  await page.getByRole('button', { name: 'اعمال فیلتر' }).click();
+  await expect(filters.getByRole('searchbox')).toHaveValue(mobile);
+  await filters.getByLabel('وضعیت حساب').selectOption('archived');
+  await filters.getByRole('button', { name: 'اعمال فیلتر' }).click();
   await expect(page.getByRole('link', { name: `پروفایل ${name}` })).toHaveAttribute(
     'href',
     new URL(profileURL).pathname,

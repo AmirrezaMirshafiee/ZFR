@@ -9,7 +9,6 @@ export default async function LoginPage() {
     redirect(session.user.mustChangePassword ? '/change-password' : homeFor(session.user.role));
   return (
     <AuthCard
-      dark
       eyebrow="خوش برگشتید"
       title="برگرد سر تمرین"
       description="با شماره‌ای که مربی ثبت کرده وارد شوید."

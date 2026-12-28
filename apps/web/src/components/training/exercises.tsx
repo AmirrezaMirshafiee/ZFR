@@ -1,25 +1,22 @@
 'use client';
+import { useCommand } from '@/store/commands';
 import { useState, type FormEvent } from 'react';
 import { toast } from 'sonner';
 import { exerciseSchema, type Exercise } from '@zfr/shared';
-import { api } from '@/lib/api';
-import { Field } from '../ui/field';
+import { Field, SelectField, TextAreaField } from '../ui/field';
 import { Button } from '../ui/button';
 import { ValidatedForm } from '../ui/form';
-import { SelectField, TextAreaField } from '../students/editor';
+
 import { Dialog } from '../ui/dialog';
 import { EmptyState } from '../ui/states';
-import { useResource, LoadState, messageOf, FileLink } from './common';
+import { panelApi, resource } from '@/store/data';
+import { ListControls, Pagination, useList } from '../ui/list-controls';
+import { LoadState, messageOf, FileLink } from './common';
 export function ExerciseBank({ csrfToken }: { csrfToken: string }) {
-  const [q, setQ] = useState(''),
-    [muscle, setMuscle] = useState(''),
-    [page, setPage] = useState(1),
-    [editing, setEditing] = useState<Exercise | null | undefined>(undefined);
-  const { data, error, reload, loading } = useResource<{
-    items: Exercise[];
-    pages: number;
-    total: number;
-  }>(`/exercises?q=${encodeURIComponent(q)}&muscle=${encodeURIComponent(muscle)}&page=${page}`);
+  const [locked, setLocked] = useState(false);
+  const [editing, setEditing] = useState<Exercise | null | undefined>(undefined);
+  const list = useList('exercises', { muscle: '', difficulty: 'all' });
+  const { data, error, reload, loading } = resource(panelApi.useExercisesQuery(list.params));
   return (
     <>
       <div className="page-heading">
@@ -32,21 +29,26 @@ export function ExerciseBank({ csrfToken }: { csrfToken: string }) {
           حرکت تازه
         </Button>
       </div>
-      <ValidatedForm
-        className="card training-filters"
-        onSubmit={(e) => {
-          const f = new FormData(e.currentTarget);
-          setQ(String(f.get('q') || ''));
-          setMuscle(String(f.get('muscle') || ''));
-          setPage(1);
-        }}
-      >
-        <Field label="جست‌وجوی حرکت" name="q" maxLength={80} />
-        <Field label="عضله هدف" name="muscle" maxLength={80} />
-        <Button type="submit" loading={loading}>
-          جست‌وجو
-        </Button>
-      </ValidatedForm>
+      <ListControls
+        label="فیلتر حرکات"
+        list={list}
+        busy={loading}
+        placeholder="نام حرکت یا وسیله…"
+        alphabetical
+        filters={[
+          { name: 'muscle', label: 'عضله هدف', placeholder: 'مثلاً سینه' },
+          {
+            name: 'difficulty',
+            label: 'سطح',
+            options: {
+              all: 'همه سطوح',
+              beginner: 'مبتدی',
+              intermediate: 'متوسط',
+              advanced: 'پیشرفته',
+            },
+          },
+        ]}
+      />
       {!data ? (
         <LoadState error={error} reload={reload} />
       ) : (
@@ -78,35 +80,28 @@ export function ExerciseBank({ csrfToken }: { csrfToken: string }) {
               با ثبت حرکت تازه، کتابخانه تمرین را بسازید.
             </EmptyState>
           )}
-          <div className="pagination">
-            <Button disabled={page <= 1} onClick={() => setPage((v) => v - 1)}>
-              قبلی
-            </Button>
-            <span>
-              صفحه {page} · {data.total} حرکت
-            </span>
-            <Button disabled={page >= data.pages} onClick={() => setPage((v) => v + 1)}>
-              بعدی
-            </Button>
-          </div>
+          <Pagination list={list} data={data} busy={loading} />
         </>
       )}
       <Dialog
         open={editing !== undefined}
+        busy={locked}
         onOpenChange={(open) => {
-          if (!open) setEditing(undefined);
+          if (!open && !locked) setEditing(undefined);
         }}
         title={editing ? 'ویرایش حرکت' : 'حرکت تازه'}
         description="ویرایش بانک، نسخه‌های منتشرشده را تغییر نمی‌دهد."
       >
         {editing !== undefined && (
           <ExerciseEditor
+            setLocked={setLocked}
             key={editing?.id || 'new'}
             value={editing}
             csrfToken={csrfToken}
-            done={() => {
+            done={(archived) => {
               setEditing(undefined);
-              reload();
+              if (archived && data && data.items.length === 1 && data.page > 1)
+                list.go(data.page - 1);
             }}
           />
         )}
@@ -116,13 +111,16 @@ export function ExerciseBank({ csrfToken }: { csrfToken: string }) {
 }
 function ExerciseEditor({
   value,
+  setLocked,
   csrfToken,
   done,
 }: {
   value: Exercise | null;
+  setLocked: (locked: boolean) => void;
   csrfToken: string;
-  done: () => void;
+  done: (archived?: boolean) => void;
 }) {
+  const api = useCommand();
   const [media, setMedia] = useState(value?.mediaIds || []),
     [busy, setBusy] = useState(false),
     [archiving, setArchiving] = useState(false),
@@ -136,6 +134,7 @@ function ExerciseEditor({
       return;
     }
     setBusy(true);
+    setLocked(true);
     setError('');
     try {
       await api(`/exercises${value ? `/${value.id}` : ''}`, {
@@ -149,6 +148,7 @@ function ExerciseEditor({
       setError(messageOf(e));
     } finally {
       setBusy(false);
+      setLocked(false);
     }
   }
   return (
@@ -233,6 +233,7 @@ function ExerciseEditor({
               }
               setError('');
               setUploading(true);
+              setLocked(true);
               try {
                 const body = new FormData();
                 body.set('file', file);
@@ -247,6 +248,7 @@ function ExerciseEditor({
                 setError(messageOf(e));
               } finally {
                 setUploading(false);
+                setLocked(false);
               }
             }}
           />
@@ -269,17 +271,19 @@ function ExerciseEditor({
               onClick={async () => {
                 if (!window.confirm('حرکت از بانک بایگانی شود؟ نسخه‌های قبلی حفظ می‌شوند.')) return;
                 setArchiving(true);
+                setLocked(true);
                 try {
                   await api(`/exercises/${value.id}/archive`, {
                     method: 'POST',
                     csrfToken,
                     body: { revision: value.revision },
                   });
-                  done();
+                  done(true);
                 } catch (e) {
                   setError(messageOf(e));
                 } finally {
                   setArchiving(false);
+                  setLocked(false);
                 }
               }}
             >

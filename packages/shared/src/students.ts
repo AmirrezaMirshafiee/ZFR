@@ -66,9 +66,15 @@ export const updateSelfProfileSchema = z
   .strict();
 export const studentListSchema = z
   .object({
-    q: z.string().trim().max(80).default(''),
+    q: z
+      .string()
+      .trim()
+      .max(80)
+      .refine((v) => !v.includes(String.fromCharCode(0)))
+      .default(''),
     type: z.enum(['all', 'in_person', 'online']).default('all'),
     status: z.enum(['all', 'active', 'inactive', 'archived']).default('all'),
+    sort: z.enum(['newest', 'oldest', 'name']).default('newest'),
     page: z.coerce.number().int().min(1).max(1000).default(1),
     limit: z.coerce.number().int().min(1).max(100).default(20),
   })

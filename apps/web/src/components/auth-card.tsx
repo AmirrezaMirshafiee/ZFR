@@ -1,3 +1,4 @@
+import { ThemeToggle } from './ui/theme-toggle';
 import Image from 'next/image';
 import type { ReactNode } from 'react';
 export function AuthCard({
@@ -5,16 +6,14 @@ export function AuthCard({
   title,
   description,
   children,
-  dark = false,
 }: {
   eyebrow: string;
   title: string;
   description: string;
   children: ReactNode;
-  dark?: boolean;
 }) {
   return (
-    <main className={`auth-page ${dark ? 'dark-auth' : ''}`} id="main">
+    <main className="auth-page" id="main">
       <section className="auth-visual" aria-label="تیم ظفر، همراه مسیر قوی‌تر شدن">
         <Image
           src="/images/back.jpg"
@@ -57,13 +56,13 @@ export function AuthCard({
       <section className="auth-content">
         <div className="auth-top">
           <Image
-            src={dark ? '/images/logo-white.png' : '/images/logo-black.png'}
+            src="/images/logo-black.png"
             width={72}
             height={48}
             alt="تیم ظفر"
             className="brand-logo"
           />
-          <span>تیم ظفر</span>
+          <ThemeToggle />
         </div>
         <div className="auth-inner">
           <span className="eyebrow">{eyebrow}</span>

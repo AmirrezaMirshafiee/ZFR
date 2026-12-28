@@ -109,6 +109,7 @@ img {
 }
 .public-header nav {
   display: flex;
+  align-items: center;
   gap: 30px;
   font-weight: 600;
   font-size: 14px;
@@ -329,5 +330,73 @@ img {
   .public-footer {
     gap: 20px;
     font-size: 11px;
+  }
+}
+
+.theme-toggle {
+  background: white;
+  color: var(--ink);
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  cursor: pointer;
+  border: 1px solid #dcdfe4;
+  border-radius: 14px;
+}
+.theme-toggle:hover {
+  border-color: var(--accent);
+}
+.theme-toggle:focus-visible {
+  outline: 3px solid #2467d6;
+  outline-offset: 3px;
+}
+[data-theme='dark'] {
+  color-scheme: dark;
+  --soft: #10151b;
+}
+[data-theme='dark'] .public-site {
+  color: #f6f7fa;
+}
+[data-theme='dark'] .theme-toggle,
+[data-theme='dark'] .public-features article {
+  background: #1b222b;
+  color: #f6f7fa;
+  border-color: #323e4a;
+}
+[data-theme='dark'] .public-header img {
+  filter: brightness(0) invert(1);
+}
+[data-theme='dark'] .public-hero p,
+[data-theme='dark'] .public-hero small,
+[data-theme='dark'] .public-lead,
+[data-theme='dark'] .public-features p,
+[data-theme='dark'] .public-faq p,
+[data-theme='dark'] .public-footer {
+  color: #b7c1ce;
+}
+[data-theme='dark'] .public-faq details,
+[data-theme='dark'] .public-footer {
+  border-color: #34404d;
+}
+[data-theme='dark'] .public-site .eyebrow,
+[data-theme='dark'] .public-hero h1 em,
+[data-theme='dark'] .icon-tile {
+  color: #ffac7e;
+}
+[data-theme='dark'] .skip-link {
+  color: var(--ink);
+}
+@media (max-width: 380px) {
+  .public-header nav {
+    gap: 9px;
+    font-size: 11px;
+  }
+  .public-header img {
+    width: 68px;
+    height: 46px;
+  }
+  .public-hero h1 {
+    font-size: clamp(36px, 12vw, 46px);
   }
 }

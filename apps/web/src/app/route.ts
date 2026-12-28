@@ -1,3 +1,5 @@
+import type { NextRequest } from 'next/server';
+import { readTheme, themeCookie } from '@/lib/theme';
 import { getImageProps } from 'next/image';
 import { siteUrl, siteDescription } from '@/lib/site';
 
@@ -17,7 +19,13 @@ const { props: logo } = getImageProps({
 });
 const title = 'تیم ظفر | برنامه تمرینی و کراس‌فیت با ارسلان ظفر';
 const homeFont = '/fonts/estedad-home.woff2';
-export function GET(request: Request) {
+export function GET(request: NextRequest) {
+  const theme = readTheme(request.cookies.get(themeCookie)?.value);
+  const dark = theme === 'dark';
+  const themeLabel = dark ? 'فعال کردن تم روشن' : 'فعال کردن تم تیره';
+  const icon = dark
+    ? '<circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M4.93 4.93l1.42 1.42m11.3 11.3 1.42 1.42M4.93 19.07l1.42-1.42m11.3-11.3 1.42-1.42"/>'
+    : '<path d="M20.9 13A9 9 0 0 1 11 3.1a9 9 0 1 0 9.9 9.9Z"/>';
   const nonce = escapeAttribute(request.headers.get('x-nonce') ?? '');
   const origin = escapeAttribute(siteUrl);
   const description = escapeAttribute(siteDescription);
@@ -43,7 +51,7 @@ export function GET(request: Request) {
   };
 
   const html = `<!doctype html>
-<html lang="fa" dir="rtl">
+<html lang="fa" dir="rtl" data-theme="${theme}">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -81,6 +89,11 @@ export function GET(request: Request) {
           <a href="#training">شیوه تمرین</a>
           <a href="#questions">پرسش‌ها</a>
           <a href="/login">ورود به پنل</a>
+          <form method="post" action="/theme?mode=${dark ? 'light' : 'dark'}">
+            <button type="submit" class="theme-toggle" aria-label="${themeLabel}" title="${themeLabel}">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${icon}</svg>
+            </button>
+          </form>
         </nav>
       </header>
       <main id="main">

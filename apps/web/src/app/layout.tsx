@@ -1,3 +1,5 @@
+import { cookies } from 'next/headers';
+import { themeCookie, readTheme } from '@/lib/theme';
 import { connection } from 'next/server';
 import { siteUrl, siteDescription } from '@/lib/site';
 import type { Metadata, Viewport } from 'next';
@@ -5,6 +7,7 @@ import localFont from 'next/font/local';
 import { Providers } from '@/components/providers';
 import '@daypicker/react/style.css';
 import './globals.css';
+import './controls.css';
 const estedad = localFont({
   src: '../../public/fonts/estedad.woff2',
   variable: '--font-estedad',
@@ -35,8 +38,9 @@ export const metadata: Metadata = {
 export const viewport: Viewport = { themeColor: '#0d1217', width: 'device-width', initialScale: 1 };
 export default async function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   await connection();
+  const theme = readTheme((await cookies()).get(themeCookie)?.value);
   return (
-    <html lang="fa" dir="rtl" className={estedad.variable}>
+    <html data-theme={theme} lang="fa" dir="rtl" className={estedad.variable}>
       <body>
         <noscript>
           <p className="form-error">برای ورود به حساب، JavaScript مرورگر را فعال کنید.</p>
@@ -44,8 +48,7 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
         <a className="skip-link" href="#main">
           رفتن به محتوا
         </a>
-        {children}
-        <Providers />
+        <Providers theme={theme}>{children}</Providers>
       </body>
     </html>
   );

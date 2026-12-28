@@ -9,16 +9,21 @@ export class ApiError extends Error {
     super(message);
   }
 }
-export async function api<T>(
-  path: string,
-  options: { method?: string; body?: unknown; csrfToken?: string } = {},
-): Promise<T> {
+export type RequestOptions = {
+  method?: string;
+  body?: unknown;
+  csrfToken?: string;
+  signal?: AbortSignal;
+};
+export async function api<T>(path: string, options: RequestOptions = {}): Promise<T> {
   let response: Response;
   try {
     response = await fetch(`/api/v1${path}`, {
       method: options.method ?? 'GET',
       credentials: 'same-origin',
-      signal: AbortSignal.timeout(20000),
+      signal: options.signal
+        ? AbortSignal.any([options.signal, AbortSignal.timeout(20000)])
+        : AbortSignal.timeout(20000),
       cache: 'no-store',
       headers: {
         ...(options.body !== undefined && !(options.body instanceof FormData)
@@ -37,6 +42,8 @@ export async function api<T>(
     throw new ApiError(0, 'NETWORK', 'ارتباط برقرار نشد. اینترنت خود را بررسی کنید.');
   }
   if (!response.ok) {
+    if (response.status === 401 && !path.startsWith('/auth/') && typeof window !== 'undefined')
+      window.dispatchEvent(new Event('zfr:expired'));
     const body = (await response.json().catch(() => null)) as ApiErrorBody | null;
     throw new ApiError(
       response.status,

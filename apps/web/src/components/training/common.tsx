@@ -1,17 +1,12 @@
 'use client';
 import { useState, useEffect, type ReactNode } from 'react';
 import { toast } from 'sonner';
-import {
-  formatPersianDate,
-  wodLabels,
-  wodSummary,
-  type ProgramInput,
-  type StudentList,
-} from '@zfr/shared';
+import { formatPersianDate, wodLabels, wodSummary, type ProgramInput } from '@zfr/shared';
+import { panelApi, resource } from '@/store/data';
 import { api } from '@/lib/api';
 import { JalaliDateField } from '../ui/jalali-date-field';
-import { Field } from '../ui/field';
-import { SelectField } from '../students/editor';
+import { Field, SelectField } from '../ui/field';
+
 import { Button } from '../ui/button';
 import { Skeleton } from '../ui/states';
 export const messageOf = (e: unknown) =>
@@ -20,29 +15,13 @@ export const stateLabel = (s: string) =>
   ({ draft: 'پیش‌نویس', ready: 'آماده انتشار', published: 'منتشرشده', superseded: 'نسخه پیشین' })[
     s
   ] || s;
-export function useResource<T>(path: string) {
-  const [revision, setRevision] = useState(0);
-  const key = `${path}:${revision}`;
-  const [result, setResult] = useState<{ key: string; data?: T; error?: string } | null>(null);
+export function useSearchTerm(value: string) {
+  const [term, setTerm] = useState(value);
   useEffect(() => {
-    let alive = true;
-    void api<T>(path)
-      .then((data) => {
-        if (alive) setResult({ key, data });
-      })
-      .catch((e) => {
-        if (alive) setResult({ key, error: messageOf(e) });
-      });
-    return () => {
-      alive = false;
-    };
-  }, [path, key]);
-  return {
-    data: result?.key === key ? (result.data ?? null) : null,
-    error: result?.key === key ? (result.error ?? '') : '',
-    loading: result?.key !== key,
-    reload: () => setRevision((v) => v + 1),
-  };
+    const timer = setTimeout(() => setTerm(value.trim()), 260);
+    return () => clearTimeout(timer);
+  }, [value]);
+  return term;
 }
 export function LoadState({
   error,
@@ -100,9 +79,8 @@ export function StudentPicker({
   onChange: (id: string) => void;
 }) {
   const [q, setQ] = useState(''),
-    { data, error, reload } = useResource<StudentList>(
-      `/students?q=${encodeURIComponent(q)}&limit=100`,
-    );
+    term = useSearchTerm(q),
+    { data, error, reload } = resource(panelApi.useStudentsQuery({ q: term, limit: 100 }));
   return (
     <div className="student-picker">
       <Field
@@ -118,6 +96,7 @@ export function StudentPicker({
         label="شاگرد"
         className="select-input"
         name="studentId"
+        disabled={q.trim() !== term || !data}
         required
         value={value}
         onChange={(e) => onChange(e.target.value)}

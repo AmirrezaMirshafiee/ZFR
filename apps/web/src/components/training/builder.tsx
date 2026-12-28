@@ -1,4 +1,5 @@
 'use client';
+import { useCommand } from '@/store/commands';
 import { useRouter } from 'next/navigation';
 import { useState, useRef, useEffect, type ReactNode } from 'react';
 import {
@@ -25,11 +26,9 @@ import {
   canPublishDays,
   type Program,
   type ProgramInput,
-  type Exercise,
   type ProgramVersion,
   type TrainingDay,
 } from '@zfr/shared';
-import { api } from '@/lib/api';
 import { Button } from '../ui/button';
 import { Field } from '../ui/field';
 import { ValidatedForm } from '../ui/form';
@@ -37,13 +36,15 @@ import { Dialog } from '../ui/dialog';
 import {
   DateInput,
   ProgramPreview,
-  useResource,
+  useSearchTerm,
   LoadState,
   messageOf,
   stateLabel,
   FileLink,
 } from './common';
 import { emptyDay } from './programs';
+import { panelApi, resource as queryResource } from '@/store/data';
+import { ListControls, Pagination, useList, statusFilter, pdfFilter } from '../ui/list-controls';
 import { WodEditor } from './wod-editor';
 const bodyOf = (p: Program): ProgramInput =>
   programSchema.parse({
@@ -55,7 +56,9 @@ const bodyOf = (p: Program): ProgramInput =>
     days: p.days,
   });
 export function ProgramBuilder({ id, csrfToken }: { id: string; csrfToken: string }) {
-  const resource = useResource<Program>(`/programs/${id}`);
+  const resource = queryResource(
+    panelApi.useProgramQuery(id, { refetchOnFocus: false, refetchOnReconnect: false }),
+  );
   return resource.data ? (
     <Builder key={id} initial={resource.data} csrfToken={csrfToken} />
   ) : (
@@ -95,6 +98,7 @@ function SortableItem({
   );
 }
 function Builder({ initial, csrfToken }: { initial: Program; csrfToken: string }) {
+  const api = useCommand();
   const router = useRouter();
   const [savedSignature, setSavedSignature] = useState(() => JSON.stringify(bodyOf(initial)));
   const [draft, setDraft] = useState<ProgramInput>(() => bodyOf(initial)),
@@ -110,8 +114,15 @@ function Builder({ initial, csrfToken }: { initial: Program; csrfToken: string }
   const revision = useRef(initial.revision),
     inflight = useRef(false),
     alive = useRef(true);
-  const exercises = useResource<{ items: Exercise[] }>(`/exercises?q=${encodeURIComponent(q)}`),
-    history = useResource<{ items: ProgramVersion[] }>(`/programs/${initial.id}/versions`);
+  const term = useSearchTerm(q);
+  const versions = useList('versions:' + initial.id);
+  const exercises = queryResource(panelApi.useExercisesQuery({ q: term })),
+    history = queryResource(
+      panelApi.useVersionsQuery(
+        { id: initial.id, params: versions.params },
+        { skip: tab !== 'history' },
+      ),
+    );
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 8 } }),
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
@@ -150,7 +161,7 @@ function Builder({ initial, csrfToken }: { initial: Program; csrfToken: string }
         });
     }, 900);
     return () => clearTimeout(timer);
-  }, [draft, dirty, saving, error, action, csrfToken, initial.id, valid.success]);
+  }, [api, draft, dirty, saving, error, action, csrfToken, initial.id, valid.success]);
   useEffect(() => {
     const unload = (e: BeforeUnloadEvent) => {
       if (dirty || saving) {
@@ -246,7 +257,7 @@ function Builder({ initial, csrfToken }: { initial: Program; csrfToken: string }
                 });
                 revision.current = p.program.revision;
                 setState(p.program.state);
-                history.reload();
+                versions.reset();
                 toast.success('نسخه تازه منتشر شد. PDF در صف ساخت است.');
               })
             }
@@ -278,7 +289,6 @@ function Builder({ initial, csrfToken }: { initial: Program; csrfToken: string }
         <Button
           variant={tab === 'history' ? 'primary' : 'ghost'}
           onClick={() => {
-            history.reload();
             setTab('history');
           }}
         >
@@ -328,6 +338,14 @@ function Builder({ initial, csrfToken }: { initial: Program; csrfToken: string }
           <Button variant="ghost" loading={history.loading} onClick={history.reload}>
             تازه‌سازی وضعیت PDF
           </Button>
+          <ListControls
+            label="فیلتر تاریخچه"
+            list={versions}
+            busy={history.loading}
+            placeholder="عنوان برنامه یا نام شاگرد…"
+            compact
+            filters={[statusFilter, pdfFilter]}
+          />
           {!history.data ? (
             <LoadState error={history.error} reload={history.reload} />
           ) : history.data.items.length ? (
@@ -358,7 +376,6 @@ function Builder({ initial, csrfToken }: { initial: Program; csrfToken: string }
                       onClick={() =>
                         void run(`pdf-${v.id}`, async () => {
                           await api(`/versions/${v.id}/pdf/retry`, { method: 'POST', csrfToken });
-                          history.reload();
                         })
                       }
                     >
@@ -369,8 +386,9 @@ function Builder({ initial, csrfToken }: { initial: Program; csrfToken: string }
               </div>
             ))
           ) : (
-            <p>هنوز نسخه‌ای منتشر نشده است.</p>
+            <p>{versions.filtered ? 'نسخه‌ای پیدا نشد.' : 'هنوز نسخه‌ای منتشر نشده است.'}</p>
           )}
+          <Pagination list={versions} data={history.data} busy={history.loading} />
         </section>
       ) : (
         <div className="builder-layout">
@@ -677,6 +695,7 @@ function Builder({ initial, csrfToken }: { initial: Program; csrfToken: string }
                   key={ex.id}
                   disabled={
                     Boolean(action) ||
+                    term !== q.trim() ||
                     !draft.days.some(
                       (d) => d.id === selectedDay && !d.isRest && d.items.length < 40,
                     )

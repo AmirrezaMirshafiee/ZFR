@@ -1,16 +1,18 @@
 'use client';
+import { useCommand } from '@/store/commands';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { toast } from 'sonner';
 import { tehranDate, addDays, type Program, type TrainingDay } from '@zfr/shared';
-import { api } from '@/lib/api';
 import { Button } from '../ui/button';
 import { Field } from '../ui/field';
 import { ValidatedForm } from '../ui/form';
 import { Dialog } from '../ui/dialog';
 import { EmptyState } from '../ui/states';
-import { DateInput, StudentPicker, useResource, LoadState, messageOf, stateLabel } from './common';
+import { panelApi, resource } from '@/store/data';
+import { ListControls, Pagination, useList } from '../ui/list-controls';
+import { DateInput, StudentPicker, LoadState, messageOf, stateLabel } from './common';
 export const emptyDay = (): TrainingDay => ({
   id: crypto.randomUUID(),
   title: 'روز تمرین',
@@ -21,8 +23,8 @@ export const emptyDay = (): TrainingDay => ({
   blocks: [],
 });
 export function Programs({ csrfToken }: { csrfToken: string }) {
+  const api = useCommand();
   const router = useRouter(),
-    [page, setPage] = useState(1),
     [open, setOpen] = useState(false),
     [studentId, setStudent] = useState(''),
     [startDate, setStart] = useState(tehranDate()),
@@ -30,8 +32,10 @@ export function Programs({ csrfToken }: { csrfToken: string }) {
     [busy, setBusy] = useState(false),
     [error, setError] = useState(''),
     [template, setTemplate] = useState('');
-  const list = useResource<{ items: Program[]; pages: number }>(`/programs?page=${page}`),
-    templates = useResource<{ items: { id: string; title: string }[] }>('/templates');
+  const programs = useList('programs', { state: 'all' }),
+    patterns = useList('templates');
+  const list = resource(panelApi.useProgramsQuery(programs.params)),
+    templates = resource(panelApi.useTemplatesQuery(patterns.params));
   return (
     <>
       <div className="page-heading">
@@ -44,6 +48,25 @@ export function Programs({ csrfToken }: { csrfToken: string }) {
           برنامه تازه
         </Button>
       </div>
+      <ListControls
+        list={programs}
+        busy={list.loading}
+        label="فیلتر برنامه‌ها"
+        placeholder="عنوان یا هدف برنامه…"
+        alphabetical
+        filters={[
+          {
+            name: 'state',
+            label: 'وضعیت برنامه',
+            options: {
+              all: 'همه وضعیت‌ها',
+              draft: 'پیش‌نویس',
+              ready: 'آماده انتشار',
+              published: 'منتشرشده',
+            },
+          },
+        ]}
+      />
       {!list.data ? (
         <LoadState error={list.error} reload={list.reload} />
       ) : (
@@ -59,19 +82,11 @@ export function Programs({ csrfToken }: { csrfToken: string }) {
             ))}
           </div>
           {!list.data.items.length && (
-            <EmptyState title="اولین برنامه را بسازید">
+            <EmptyState title={programs.filtered ? 'برنامه‌ای پیدا نشد' : 'اولین برنامه را بسازید'}>
               از یک پیش‌نویس ساده یا الگوی ذخیره‌شده شروع کنید.
             </EmptyState>
           )}
-          <div className="pagination">
-            <Button disabled={page <= 1} onClick={() => setPage((v) => v - 1)}>
-              قبلی
-            </Button>
-            <span>صفحه {page}</span>
-            <Button disabled={page >= list.data.pages} onClick={() => setPage((v) => v + 1)}>
-              بعدی
-            </Button>
-          </div>
+          <Pagination list={programs} data={list.data} busy={list.loading} />
         </>
       )}
       <section className="card">
@@ -79,6 +94,14 @@ export function Programs({ csrfToken }: { csrfToken: string }) {
         <p className="muted">
           در برنامه‌ساز «ذخیره الگو» را بزنید؛ سپس برای شاگرد دیگر از همان ساختار شروع کنید.
         </p>
+        <ListControls
+          compact
+          list={patterns}
+          label="فیلتر الگوها"
+          busy={templates.loading}
+          placeholder="عنوان الگو…"
+          alphabetical
+        />
         {templates.data ? (
           templates.data.items.length ? (
             <div className="template-list">
@@ -96,14 +119,16 @@ export function Programs({ csrfToken }: { csrfToken: string }) {
               ))}
             </div>
           ) : (
-            <p>هنوز الگویی ذخیره نشده است.</p>
+            <p>{patterns.filtered ? 'الگویی پیدا نشد.' : 'هنوز الگویی ذخیره نشده است.'}</p>
           )
         ) : (
           <LoadState error={templates.error} reload={templates.reload} />
         )}
+        <Pagination list={patterns} data={templates.data} busy={templates.loading} />
       </section>
       <Dialog
         open={open}
+        busy={busy}
         onOpenChange={(v) => {
           if (!busy) {
             setOpen(v);
@@ -145,7 +170,7 @@ export function Programs({ csrfToken }: { csrfToken: string }) {
             }
           }}
         >
-          <fieldset disabled={busy}>
+          <fieldset disabled={busy} className="program-fields">
             <StudentPicker value={studentId} onChange={setStudent} />
             {!template && (
               <Field name="title" label="عنوان برنامه" minLength={2} maxLength={150} required />
@@ -165,9 +190,11 @@ export function Programs({ csrfToken }: { csrfToken: string }) {
                 {error}
               </div>
             )}
-            <Button type="submit" variant="accent" loading={busy}>
-              ساخت پیش‌نویس
-            </Button>
+            <div className="form-actions">
+              <Button type="submit" variant="accent" loading={busy}>
+                ساخت پیش‌نویس
+              </Button>
+            </div>
           </fieldset>
         </ValidatedForm>
       </Dialog>

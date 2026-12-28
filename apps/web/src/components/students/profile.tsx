@@ -1,4 +1,8 @@
 'use client';
+import { api as fetchFile } from '@/lib/api';
+import { panelApi, resource } from '@/store/data';
+import { ListControls, Pagination, useList } from '../ui/list-controls';
+import { useCommand } from '@/store/commands';
 import { Skeleton } from '../ui/states';
 import { ValidatedForm } from '../ui/form';
 import { useEffect, useState, useRef, type FormEvent } from 'react';
@@ -23,20 +27,19 @@ import {
   studentStatusLabels,
   studentLevelLabels,
   type Student,
-  type NotesPage,
   type StudentCredentials,
 } from '@zfr/shared';
-import { api } from '@/lib/api';
 import { Button } from '../ui/button';
 import { Dialog } from '../ui/dialog';
 import { EmptyState } from '../ui/states';
-import { StudentEditor, CredentialTicket, TextAreaField } from './editor';
+import { TextAreaField } from '../ui/field';
+import { StudentEditor, CredentialTicket } from './editor';
 export function Avatar({ student }: { student: Student }) {
   const [source, setSource] = useState<{ id: string; url: string } | null>(null);
   useEffect(() => {
     let active = true;
     if (student.avatarFileId)
-      void api<{ url: string }>(`/files/${student.avatarFileId}/url`)
+      void fetchFile<{ url: string }>(`/files/${student.avatarFileId}/url`)
         .then(({ url }) => {
           if (active) setSource({ id: student.avatarFileId!, url });
         })
@@ -73,6 +76,7 @@ function AvatarEditor({
   self: boolean;
   onSaved: (student: Student) => void;
 }) {
+  const api = useCommand();
   const [busy, setBusy] = useState(false),
     input = useRef<HTMLInputElement>(null);
   async function upload(file?: File) {
@@ -140,31 +144,17 @@ function PrivateNotes({
   archived: boolean;
   onChanged: () => void;
 }) {
-  const [data, setData] = useState<NotesPage | null>(null),
-    [error, setError] = useState(''),
-    [busy, setBusy] = useState(false),
-    [page, setPage] = useState(1),
-    [refresh, setRefresh] = useState(0),
-    [fetching, setFetching] = useState(true);
-  useEffect(() => {
-    let active = true;
-    void api<NotesPage>(`/students/${studentId}/notes?page=${page}`)
-      .then((result) => {
-        if (active) {
-          setData(result);
-          setError('');
-        }
-      })
-      .catch((e) => {
-        if (active) setError(e.message);
-      })
-      .finally(() => {
-        if (active) setFetching(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, [studentId, page, refresh]);
+  const api = useCommand();
+  const [failure, setError] = useState(''),
+    [busy, setBusy] = useState(false);
+  const list = useList('notes:' + studentId);
+  const {
+    data,
+    error: loadError,
+    loading: fetching,
+    reload,
+  } = resource(panelApi.useNotesQuery({ id: studentId, params: list.params }));
+  const error = failure || loadError;
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = event.currentTarget;
@@ -175,9 +165,7 @@ function PrivateNotes({
     try {
       await api(`/students/${studentId}/notes`, { method: 'POST', csrfToken, body: { text } });
       form.reset();
-      setFetching(true);
-      setPage(1);
-      setRefresh((value) => value + 1);
+      list.reset();
       onChanged();
       toast.success('یادداشت ذخیره شد.');
     } catch (e) {
@@ -217,8 +205,8 @@ function PrivateNotes({
               variant="ghost"
               loading={fetching}
               onClick={() => {
-                setFetching(true);
-                setRefresh((value) => value + 1);
+                setError('');
+                reload();
               }}
             >
               تلاش دوباره
@@ -227,6 +215,13 @@ function PrivateNotes({
         )}
       </div>
       <div className="notes-list">
+        <ListControls
+          list={list}
+          label="فیلتر یادداشت‌ها"
+          busy={fetching}
+          placeholder="متن یادداشت…"
+          compact
+        />
         {fetching ? (
           <Skeleton />
         ) : !data ? null : data.items.length ? (
@@ -240,37 +235,11 @@ function PrivateNotes({
             </article>
           ))
         ) : (
-          <EmptyState title="هنوز یادداشتی ثبت نشده">
+          <EmptyState title={list.filtered ? 'یادداشتی پیدا نشد' : 'هنوز یادداشتی ثبت نشده'}>
             نکات پیگیری این شاگرد را اینجا نگه دارید.
           </EmptyState>
         )}
-        {data && data.pages > 1 && (
-          <div className="pagination">
-            <Button
-              variant="ghost"
-              disabled={fetching || page === 1}
-              onClick={() => {
-                setFetching(true);
-                setPage(page - 1);
-              }}
-            >
-              قبل
-            </Button>
-            <span>
-              {page} / {data.pages}
-            </span>
-            <Button
-              variant="ghost"
-              disabled={fetching || page >= data.pages}
-              onClick={() => {
-                setFetching(true);
-                setPage(page + 1);
-              }}
-            >
-              بعد
-            </Button>
-          </div>
-        )}
+        <Pagination list={list} data={data} busy={fetching} />
       </div>
     </div>
   );
@@ -284,9 +253,12 @@ export function StudentDetail({
   csrfToken: string;
   self?: boolean;
 }) {
+  const api = useCommand();
+  const [refreshStudent] = panelApi.useLazyStudentQuery();
   const [student, setStudent] = useState(initial),
     [tab, setTab] = useState<'info' | 'notes'>('info'),
     [editing, setEditing] = useState(false),
+    [savingProfile, setSavingProfile] = useState(false),
     [action, setAction] = useState<string | null>(null),
     [busy, setBusy] = useState(false),
     [error, setError] = useState(''),
@@ -465,7 +437,8 @@ export function StudentDetail({
               csrfToken={csrfToken}
               archived={archived}
               onChanged={() => {
-                void api<Student>(`/students/${student.id}`)
+                void refreshStudent(`/students/${student.id}`)
+                  .unwrap()
                   .then(setStudent)
                   .catch(() => {});
               }}
@@ -534,8 +507,11 @@ export function StudentDetail({
         </div>
       </section>
       <Dialog
+        busy={savingProfile}
         open={editing}
-        onOpenChange={setEditing}
+        onOpenChange={(open) => {
+          if (!savingProfile) setEditing(open);
+        }}
         title="ویرایش پروفایل"
         description="اطلاعات شاگرد را به‌روز کنید."
       >
@@ -545,10 +521,12 @@ export function StudentDetail({
           csrfToken={csrfToken}
           self={self}
           onSaved={saved}
+          onBusy={setSavingProfile}
         />
       </Dialog>
       <Dialog
         open={Boolean(action)}
+        busy={busy}
         onOpenChange={(open) => {
           if (!open && !busy) setAction(null);
         }}

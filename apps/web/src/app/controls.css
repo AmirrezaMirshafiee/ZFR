@@ -1,0 +1,683 @@
+/* Common surfaces and form controls for both panel roles. */
+.theme-toggle,
+.dialog-close {
+  width: 42px;
+  height: 42px;
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+}
+.theme-toggle:hover,
+.dialog-close:hover {
+  color: var(--on-tint);
+  background: var(--tint);
+  border-color: var(--accent);
+}
+.theme-toggle {
+  box-shadow: var(--shadow);
+}
+:root[data-theme='dark'] :is(.topbar, .auth-top) .brand-logo {
+  content: url('/images/logo-white.png');
+}
+:root[data-theme='dark'] .sidebar {
+  border: 1px solid var(--line);
+}
+:root[data-theme='dark'] .auth-inner .eyebrow {
+  color: var(--on-tint);
+}
+:root[data-theme='dark'] .welcome-banner {
+  border: 1px solid var(--line);
+}
+.card,
+.student-profile,
+.list-controls {
+  box-shadow: var(--shadow);
+}
+.page-heading,
+.section-heading,
+.item-heading,
+.profile-tabs,
+.form-actions,
+.version-row {
+  flex-wrap: wrap;
+}
+.page-heading > div,
+.card,
+.form-grid > *,
+.field,
+.field > *,
+.program-grid > *,
+.exercise-grid > *,
+.notes-grid > *,
+.builder-layout > *,
+.calendar-event > *,
+fieldset {
+  min-width: 0;
+}
+:is(
+  .program-card,
+  .exercise-card,
+  .program-preview,
+  .page-heading,
+  .notification-card,
+  .calendar-event,
+  .template-list,
+  .item-heading
+) {
+  overflow-wrap: anywhere;
+}
+.template-list .button {
+  white-space: normal;
+  text-align: start;
+}
+.panel-content,
+.dialog-body,
+.notes-list,
+.card {
+  container-type: inline-size;
+}
+.panel-content {
+  container-name: panel;
+}
+.card,
+.notes-list,
+.dialog-body {
+  container-name: surface;
+}
+.exercise-picker.card {
+  container-type: normal;
+}
+.sidebar .side-nav {
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+.sidebar-bottom .button {
+  flex: none;
+}
+.sidebar .side-nav a,
+.side-nav .unavailable-nav {
+  font-size: 13px;
+}
+.auth-form fieldset,
+.note-form,
+.student-picker {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+}
+.auth-content {
+  background: var(--surface);
+}
+.auth-form .button[type='submit'] {
+  width: 100%;
+}
+.field {
+  gap: 7px;
+  position: relative;
+}
+.field label,
+.calendar-field > span:first-child,
+label.field {
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.75;
+  color: var(--text);
+  margin: 0;
+}
+.field:has([required]) > label:after {
+  content: ' *';
+  color: var(--negative);
+}
+.input-wrap,
+.select-input,
+.calendar-trigger,
+.field input[type='file'] {
+  background: var(--control);
+  border: 1px solid var(--control-line);
+  border-radius: 13px;
+  min-height: 48px;
+  width: 100%;
+  max-width: 100%;
+  transition:
+    background-color 0.15s,
+    border-color 0.15s,
+    box-shadow 0.15s;
+}
+.input-wrap {
+  gap: 9px;
+  padding-inline: 14px;
+}
+.input-wrap > svg {
+  flex: none;
+}
+.input-wrap input {
+  flex: 1;
+  min-width: 0;
+  padding: 10px 0;
+  font-size: 14px;
+  line-height: 1.8;
+}
+.input-wrap input[dir='ltr'] {
+  text-align: left;
+}
+.input-wrap input::-webkit-search-cancel-button {
+  cursor: pointer;
+}
+.input-wrap input::placeholder,
+.select-input::placeholder {
+  font-size: 13px;
+  color: var(--placeholder);
+  opacity: 1;
+}
+.input-wrap:focus-within,
+.select-input:focus,
+.calendar-trigger:focus-visible,
+.field input[type='file']:focus-visible {
+  outline: none;
+  border-color: var(--blue);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--blue) 16%, transparent);
+  background: var(--surface);
+}
+.input-wrap:has(input:disabled),
+.select-input:disabled,
+.calendar-trigger:disabled {
+  background: var(--soft);
+  opacity: 0.7;
+  cursor: not-allowed;
+}
+.input-wrap.input-error,
+.select-input[aria-invalid='true'],
+.calendar-trigger.input-error {
+  border-color: var(--danger);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--danger) 11%, transparent);
+}
+.select-wrap {
+  position: relative;
+  display: grid;
+  min-width: 0;
+}
+.select-wrap > svg {
+  position: absolute;
+  inset-block-start: 50%;
+  transform: translateY(-50%);
+  pointer-events: none;
+  color: var(--muted);
+}
+.select-wrap > svg:first-child {
+  inset-inline-start: 13px;
+}
+.select-chevron {
+  inset-inline-end: 12px;
+}
+select.select-input {
+  appearance: none;
+  padding: 9px 14px;
+  padding-inline-end: 36px;
+  text-overflow: ellipsis;
+  cursor: pointer;
+  line-height: 1.75;
+}
+.has-icon select.select-input {
+  padding-inline-start: 37px;
+}
+select option {
+  background: var(--surface);
+  color: var(--text);
+  font-family: inherit;
+}
+textarea.select-input {
+  line-height: 1.9;
+  resize: vertical;
+  padding: 11px 14px;
+}
+.field input[type='file'] {
+  padding: 6px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 450;
+  cursor: pointer;
+}
+.field input::file-selector-button {
+  font: inherit;
+  font-weight: 650;
+  background: var(--tint);
+  color: var(--on-tint);
+  padding: 7px 14px;
+  border: 0;
+  border-radius: 9px;
+  margin-inline-end: 12px;
+  cursor: pointer;
+}
+.calendar-trigger svg {
+  color: var(--muted);
+  flex: none;
+}
+.calendar-trigger {
+  gap: 6px;
+  line-height: 1.7;
+}
+.input-wrap:has(input:focus) > svg,
+.calendar-trigger:hover svg {
+  color: var(--blue);
+}
+.field .error-text {
+  font-size: 12px;
+  line-height: 1.7;
+}
+.form-grid {
+  gap: 18px 20px;
+}
+.form-grid + .form-error,
+.dialog-body .form-error {
+  margin-top: 16px;
+}
+.form-actions .button {
+  max-width: 100%;
+  white-space: normal;
+}
+@media (hover: hover) {
+  .input-wrap:not(:focus-within, .input-error):hover,
+  .select-input:not(:focus, [aria-invalid='true']):hover,
+  .calendar-trigger:not(:focus-visible):hover {
+    border-color: color-mix(in srgb, var(--control-line), var(--muted) 55%);
+  }
+}
+
+/* Search, filters and pagination share geometry across full pages and nested sections. */
+.list-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 14px;
+  padding: 20px;
+  margin-block: 0 22px;
+  border: 1px solid var(--line);
+  border-radius: 22px;
+  background: var(--surface);
+}
+.list-controls .field {
+  flex: 1 1 133px;
+  min-width: 0;
+}
+.list-controls .list-search {
+  flex: 2.2 1 200px;
+}
+.list-controls .input-wrap,
+.list-controls select,
+.list-controls .calendar-trigger {
+  min-height: 46px;
+  font-size: 13px;
+}
+.list-controls .field label,
+.list-controls .calendar-field > span:first-child {
+  font-size: 12px;
+}
+.list-controls .field label:after {
+  content: none;
+}
+.list-controls .input-wrap input {
+  font-size: 13px;
+}
+.list-controls .form-error {
+  flex: 1 0 100%;
+}
+.filter-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+.filter-actions .button {
+  min-height: 46px;
+  font-size: 13px;
+  gap: 8px;
+}
+.filter-actions .button-primary {
+  padding: 10px 15px;
+  flex: 1;
+}
+.filter-actions .button-icon {
+  width: 46px;
+  height: 46px;
+  color: var(--muted);
+}
+.compact-controls {
+  border: 0;
+  box-shadow: none;
+  padding: 0;
+  background: transparent;
+  margin: 18px 0;
+  gap: 12px;
+}
+.compact-controls .list-search {
+  flex-basis: 160px;
+}
+.pagination {
+  gap: 12px;
+  flex-wrap: wrap;
+  font-size: 12px;
+}
+.students-card .section-heading {
+  margin-top: 0;
+}
+.students-card .section-heading h2 {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.profile-tabs .button-primary {
+  color: var(--text);
+  border-color: var(--accent);
+}
+@container (max-width:870px) {
+  .list-controls {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 14px;
+  }
+  .list-controls > .list-search {
+    grid-column: span 2;
+  }
+  .list-controls > .filter-actions:last-child {
+    grid-column-end: -1;
+    min-width: 0;
+  }
+}
+@container (max-width:650px) {
+  .list-controls {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+    padding: 16px;
+  }
+  .list-controls > .list-search,
+  .list-controls > .filter-actions {
+    grid-column: 1/-1;
+  }
+  .list-controls > .field:nth-last-child(2):nth-child(even) {
+    grid-column: 1/-1;
+  }
+  .list-controls.compact-controls {
+    padding: 0;
+  }
+  .list-controls .select-wrap.has-icon > svg:first-child {
+    display: none;
+  }
+  .list-controls .select-wrap.has-icon select {
+    padding-inline-start: 12px;
+  }
+}
+@container (max-width:305px) {
+  .list-controls {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* The portal order keeps an inner calendar's overlay above its parent dialog. */
+.dialog-overlay,
+.dialog-content {
+  position: fixed;
+  z-index: 75;
+}
+.dialog-overlay {
+  inset: 0;
+  background: rgb(5 10 18 / 0.59);
+  backdrop-filter: blur(5px);
+}
+.dialog-content {
+  --dialog-width: 456px;
+  width: min(var(--dialog-width), calc(100vw - 40px));
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100dvh - 60px);
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  overflow: hidden;
+  border-radius: 26px;
+  box-shadow: 0 28px 90px rgb(3 9 18 / 0.28);
+}
+.dialog-content:has(.form-grid) {
+  --dialog-width: 744px;
+}
+.dialog-content:has(.student-form) {
+  --dialog-width: 800px;
+}
+.dialog-content:has(.program-preview) {
+  --dialog-width: 920px;
+}
+.dialog-content:has(.rdp-root) {
+  --dialog-width: 404px;
+}
+.dialog-header {
+  padding: 22px 26px;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  flex: none;
+  gap: 16px;
+  border-bottom: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+.dialog-header h2 {
+  outline: none;
+  font-size: 20px;
+  line-height: 1.65;
+}
+.dialog-header h2:before {
+  content: '';
+  display: inline-block;
+  width: 5px;
+  height: 20px;
+  vertical-align: middle;
+  border-radius: 6px;
+  background: var(--accent);
+  margin-inline-end: 10px;
+}
+.dialog-header p {
+  font-size: 13px;
+  line-height: 1.8;
+  margin-top: 5px;
+}
+.dialog-close {
+  background: var(--soft);
+  color: var(--muted);
+  border-color: transparent;
+}
+.dialog-body {
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 24px 26px;
+  scroll-padding-block: 20px 94px;
+  min-height: 0;
+}
+.dialog-body .form-actions {
+  margin-top: 20px;
+}
+.dialog-body > form > fieldset > .form-actions {
+  position: sticky;
+  bottom: -24px;
+  z-index: 2;
+  padding: 16px 0 22px;
+  margin-bottom: -24px;
+  border-top: 1px solid var(--line);
+  background: var(--surface);
+}
+.dialog-body .side-nav a,
+.dialog-body .unavailable-nav {
+  font-size: 14px;
+  min-height: 48px;
+}
+.dialog-body .unavailable-nav {
+  color: var(--muted);
+}
+.dialog-body .rdp-root {
+  margin: 0 auto 10px;
+}
+.dialog-body:has(.rdp-root) {
+  padding: 16px;
+}
+.dialog-body:has(.rdp-root) > .button {
+  width: 100%;
+  color: var(--negative);
+}
+.dialog-body .rdp-dropdown_root {
+  background: var(--soft);
+  border: 1px solid var(--line);
+  padding: 5px 10px;
+  border-radius: 11px;
+}
+.rdp-selected .rdp-day_button {
+  color: var(--on-tint);
+}
+.rdp-root .rdp-chevron {
+  fill: var(--on-tint);
+}
+.rdp-root .rdp-disabled {
+  opacity: 0.38;
+}
+.rdp-caption_label {
+  gap: 6px;
+}
+@media (max-width: 760px) {
+  .panel-app {
+    padding-inline: 16px;
+  }
+  .theme-toggle {
+    width: 40px;
+    height: 40px;
+    border-radius: 13px;
+  }
+  .topbar-actions {
+    gap: 10px;
+  }
+  .dialog-content {
+    width: calc(100vw - 20px);
+    max-height: calc(100dvh - 24px);
+    border-radius: 22px;
+  }
+  .dialog-content:has(form):not(:has(.rdp-root)),
+  .dialog-content:has(.program-preview) {
+    top: auto;
+    bottom: 0;
+    transform: translateX(-50%);
+    width: 100%;
+    max-height: 95dvh;
+    border-radius: 24px 24px 0 0;
+  }
+  .dialog-header {
+    padding: 16px 18px;
+    gap: 10px;
+  }
+  .dialog-header h2 {
+    font-size: 18px;
+  }
+  .dialog-header p {
+    font-size: 12px;
+  }
+  .dialog-body {
+    padding: 18px 18px max(18px, env(safe-area-inset-bottom));
+  }
+  .dialog-body > form > fieldset > .form-actions {
+    bottom: -18px;
+    margin-bottom: -18px;
+    padding: 12px 0 max(16px, env(safe-area-inset-bottom));
+  }
+  .dialog-body .form-actions > .button {
+    flex: 1;
+  }
+  .dialog-body:has(.rdp-root) {
+    padding: 12px 8px;
+  }
+  .dialog-body .rdp-root {
+    --rdp-day-width: min(12vw, 44px);
+    --rdp-day-height: min(12vw, 44px);
+    --rdp-day_button-width: min(11vw, 42px);
+    --rdp-day_button-height: min(11vw, 42px);
+  }
+  .dialog-body .rdp-dropdowns {
+    gap: 6px;
+  }
+  .dialog-body .rdp-dropdown_root {
+    padding: 4px 6px;
+  }
+  .dialog-body .rdp-caption_label {
+    font-size: 14px;
+  }
+  .profile-tabs {
+    gap: 10px 20px;
+    padding: 0 14px;
+  }
+  .profile-tabs button {
+    padding: 12px 0;
+  }
+  .form-grid {
+    gap: 15px;
+  }
+  .card {
+    padding: 18px;
+  }
+  .auth-content {
+    padding-inline: 22px;
+  }
+}
+@media (max-width: 380px) {
+  .topbar time {
+    display: none;
+  }
+  .panel-app {
+    padding-inline: 12px;
+  }
+  .filter-actions .button-primary {
+    padding-inline: 9px;
+  }
+  .pagination {
+    gap: 6px;
+    font-size: 11px;
+  }
+  .pagination .button {
+    padding-inline: 9px;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .dialog-overlay[data-state='open'] {
+    animation: layer-in 0.16s ease-out;
+  }
+  .dialog-content[data-state='open'] {
+    animation: layer-in 0.18s ease-out;
+  }
+}
+@keyframes layer-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.program-fields > .field + .form-grid {
+  margin-block-start: 18px;
+}
+.dialog-body :is(.input-wrap, select, textarea, .calendar-trigger, .field input[type='file']) {
+  scroll-margin-block: 14px;
+}
+.dialog-body .form-error {
+  scroll-margin-block: 12px;
+}
+.dialog-body .program-preview h2 {
+  overflow-wrap: anywhere;
+}
+.dialog-body .program-preview .preview-day {
+  border-block-start: 1px solid var(--line);
+  padding-block: 12px;
+}
+.dialog-body .program-preview .preview-day h3 {
+  margin-top: 0;
+}

@@ -1,6 +1,6 @@
 'use client';
 import { useId, useState, type ComponentProps, type ReactNode } from 'react';
-import { Eye, EyeOff } from 'lucide-react';
+import { Eye, EyeOff, ChevronDown } from 'lucide-react';
 import { useFieldBinding } from './form';
 import { cn } from '@/lib/utils';
 export function Field({
@@ -54,6 +54,70 @@ export function Field({
       {(hint || error) && (
         <span id={`${id}-hint`} className={cn('field-hint', error && 'error-text')}>
           {error || hint}
+        </span>
+      )}
+    </div>
+  );
+}
+
+export function SelectField({
+  label,
+  children,
+  icon,
+  ...props
+}: ComponentProps<'select'> & { label: string; icon?: ReactNode }) {
+  const id = useId();
+  const { binding, validationError } = useFieldBinding(props);
+  return (
+    <div className="field">
+      <label htmlFor={id}>{label}</label>
+      <div className={'select-wrap' + (icon ? ' has-icon' : '')}>
+        {icon}
+        <select
+          id={id}
+          {...props}
+          {...binding}
+          className={cn('select-input', props.className)}
+          onChange={(e) => {
+            void binding.onChange?.(e);
+            props.onChange?.(e);
+          }}
+          aria-invalid={Boolean(validationError)}
+          aria-describedby={validationError ? id + '-error' : undefined}
+        >
+          {children}
+        </select>
+        <ChevronDown className="select-chevron" size={17} aria-hidden="true" />
+      </div>
+      {validationError && (
+        <span id={id + '-error'} className="error-text" role="alert">
+          {validationError}
+        </span>
+      )}
+    </div>
+  );
+}
+export function TextAreaField({ label, ...props }: ComponentProps<'textarea'> & { label: string }) {
+  const id = useId();
+  const { binding, validationError } = useFieldBinding(props);
+  return (
+    <div className="field span-2">
+      <label htmlFor={id}>{label}</label>
+      <textarea
+        id={id}
+        {...props}
+        {...binding}
+        className={cn('select-input', props.className)}
+        onChange={(e) => {
+          void binding.onChange?.(e);
+          props.onChange?.(e);
+        }}
+        aria-invalid={Boolean(validationError)}
+        aria-describedby={validationError ? id + '-error' : undefined}
+      />
+      {validationError && (
+        <span id={id + '-error'} className="error-text" role="alert">
+          {validationError}
         </span>
       )}
     </div>

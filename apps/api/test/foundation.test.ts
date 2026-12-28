@@ -888,6 +888,42 @@ describe('training phase 4', () => {
     expect(published.status).toBe(200);
     return published.body;
   }
+  it('applies literal text, filter and sort constraints before returning training results', async () => {
+    const f = await fixture();
+    const get = (path: string, query: Record<string, string>) =>
+      f.agent.get('/api/v1' + path).query(query);
+    expect(
+      (
+        await f.post('/exercises', {
+          nameFa: 'حرکت کششی ۱۲',
+          primaryMuscle: 'سرشانه',
+          difficulty: 'advanced',
+        })
+      ).status,
+    ).toBe(201);
+    expect(
+      (await get('/exercises', { q: 'كششي 12', difficulty: 'advanced', muscle: 'شانه' })).body
+        .total,
+    ).toBe(1);
+    expect((await get('/exercises', { q: 'حرکت', difficulty: 'beginner' })).body.total).toBe(0);
+    expect((await get('/exercises', { sort: 'oldest' })).body.items[0].id).toBe(f.exercise.id);
+    expect(
+      (await get('/programs', { q: 'قدرت', state: 'draft', sort: 'name' })).body.items[0].id,
+    ).toBe(f.program.id);
+    expect((await get('/programs', { q: '.*' })).body.total).toBe(0);
+    expect((await get('/programs', { state: 'published' })).body.total).toBe(0);
+    const range = { from: '2026-12-01', to: '2026-12-31', q: 'روز اول', sort: 'oldest' };
+    expect((await get('/calendar', { ...range, kind: 'training' })).body.items).toHaveLength(1);
+    expect((await get('/calendar', { ...range, kind: 'rest' })).body.items).toHaveLength(0);
+    for (const [path, key] of [
+      ['/programs', 'state'],
+      ['/programs', 'sort'],
+      ['/templates', 'page'],
+      ['/notifications', 'kind'],
+      ['/exercises', 'difficulty'],
+    ] as const)
+      expect((await get(path, { [key]: 'invalid' })).status).toBe(422);
+  });
   it('validates WOD movements and saves mixed blocks into immutable versions and independent copies', async () => {
     const f = await fixture();
     const blocks = [

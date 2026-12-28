@@ -1,5 +1,6 @@
 'use client';
-import { useState, useSyncExternalStore, useId, type FormEvent, type ComponentProps } from 'react';
+import { useCommand } from '@/store/commands';
+import { useState, useSyncExternalStore, type FormEvent } from 'react';
 import Link from 'next/link';
 import { Copy, Check, ArrowLeft } from 'lucide-react';
 import { toast } from 'sonner';
@@ -13,68 +14,12 @@ import {
   type Student,
   type StudentCredentials,
 } from '@zfr/shared';
-import { ValidatedForm, useFieldBinding } from '../ui/form';
-import { api, ApiError } from '@/lib/api';
-import { Field } from '../ui/field';
+import { ValidatedForm } from '../ui/form';
+import { ApiError } from '@/lib/api';
+import { Field, SelectField, TextAreaField } from '../ui/field';
 import { JalaliDateField } from '../ui/jalali-date-field';
 import { Button } from '../ui/button';
 const subscribe = () => () => {};
-export function SelectField({
-  label,
-  children,
-  ...props
-}: ComponentProps<'select'> & { label: string }) {
-  const id = useId();
-  const { binding, validationError } = useFieldBinding(props);
-  return (
-    <div className="field">
-      <label htmlFor={id}>{label}</label>
-      <select
-        id={id}
-        className="select-input"
-        {...props}
-        {...binding}
-        onChange={(e) => {
-          void binding.onChange?.(e);
-          props.onChange?.(e);
-        }}
-        aria-invalid={Boolean(validationError)}
-      >
-        {children}
-      </select>
-      {validationError && (
-        <span className="error-text" role="alert">
-          {validationError}
-        </span>
-      )}
-    </div>
-  );
-}
-export function TextAreaField({ label, ...props }: ComponentProps<'textarea'> & { label: string }) {
-  const id = useId();
-  const { binding, validationError } = useFieldBinding(props);
-  return (
-    <div className="field span-2">
-      <label htmlFor={id}>{label}</label>
-      <textarea
-        className="select-input"
-        id={id}
-        {...props}
-        {...binding}
-        onChange={(e) => {
-          void binding.onChange?.(e);
-          props.onChange?.(e);
-        }}
-        aria-invalid={Boolean(validationError)}
-      />
-      {validationError && (
-        <span className="error-text" role="alert">
-          {validationError}
-        </span>
-      )}
-    </div>
-  );
-}
 export function CredentialTicket({
   credentials,
   onDone,
@@ -134,12 +79,15 @@ export function StudentEditor({
   csrfToken,
   self = false,
   onSaved,
+  onBusy,
 }: {
   student?: Student;
   csrfToken: string;
   self?: boolean;
   onSaved?: (student: Student) => void;
+  onBusy?: (busy: boolean) => void;
 }) {
+  const api = useCommand();
   const ready = useSyncExternalStore(
     subscribe,
     () => true,
@@ -191,6 +139,7 @@ export function StudentEditor({
         return;
       }
       setBusy(true);
+      onBusy?.(true);
       if (!student)
         setCredentials(
           await api<StudentCredentials>('/students', {
@@ -218,6 +167,7 @@ export function StudentEditor({
       );
     } finally {
       setBusy(false);
+      onBusy?.(false);
     }
   }
   if (credentials) return <CredentialTicket credentials={credentials} />;
