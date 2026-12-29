@@ -1,3 +1,4 @@
+import { getStudio } from '../settings/studio.js';
 import { listQuery, order, search } from '../../core/list.js';
 import { Router } from 'express';
 import mongoose, { type ClientSession } from 'mongoose';
@@ -166,6 +167,8 @@ export function studentsRouter() {
   router.post('/', csrf, limitIp('student-create', 30, 60000), async (req, res) => {
     const body = createStudentSchema.parse(req.body),
       temporaryPassword = randomBytes(12).toString('base64url');
+    if (req.body.defaultDuration === undefined)
+      body.defaultDuration = (await getStudio()).defaultDuration;
     const passwordHash = await hashPassword(temporaryPassword);
     let id = '';
     await mongoose.connection.transaction(async (session) => {

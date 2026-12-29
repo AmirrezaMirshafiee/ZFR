@@ -24,6 +24,7 @@ export function useCommand() {
         path.startsWith('/files') ||
         path.startsWith('/push/') ||
         path === '/settings' ||
+        path === '/settings/studio' ||
         path === '/students' ||
         path.endsWith('/reset-password')
       ) {

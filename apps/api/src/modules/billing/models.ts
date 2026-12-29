@@ -45,6 +45,7 @@ payment.index({ receiptFileId: 1 }, { unique: true, sparse: true });
 payment.index({ requestId: 1 }, { unique: true, sparse: true });
 payment.index({ studentId: 1, createdAt: -1 });
 payment.index({ status: 1, createdAt: -1 });
+payment.index({ status: 1, paidAt: 1 });
 export const PaymentModel = model('Payment', payment);
 
 const period = new Schema(

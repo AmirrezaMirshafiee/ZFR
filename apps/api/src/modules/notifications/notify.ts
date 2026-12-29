@@ -1,3 +1,4 @@
+import { notificationMessages } from '../settings/studio.js';
 import { Preference, Subscription } from './push.js';
 import type { ClientSession, Types } from 'mongoose';
 import { Notification } from '../training/models.js';
@@ -18,6 +19,14 @@ export async function notify(
   },
   versionId?: Types.ObjectId,
 ) {
+  const messages = await notificationMessages(session);
+  const custom = Object.hasOwn(messages, type)
+    ? messages[type as keyof typeof messages]
+    : undefined;
+  if (custom)
+    message = custom
+      .replaceAll('{name}', () => sms?.name || 'شاگرد')
+      .replaceAll('{message}', () => message);
   const result = await Notification.updateOne(
     { dedupeKey: key },
     { $setOnInsert: { userId, type, message, versionId } },

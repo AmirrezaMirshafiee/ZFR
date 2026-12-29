@@ -1,3 +1,4 @@
+import { PaymentModel } from '../apps/api/src/modules/billing/models';
 import { generateVAPIDKeys } from 'web-push';
 import { readFile } from 'node:fs/promises';
 import {
@@ -102,7 +103,31 @@ const users = await User.create([
     role: 'student',
     mustChangePassword: true,
   },
+  ...['09120000011', '09120000012'].map((mobile) => ({
+    mobile,
+    name: 'مربی گزارش',
+    passwordHash,
+    role: 'coach',
+    mustChangePassword: false,
+  })),
 ]);
+for (const u of users.filter((u) => u.name === 'مربی گزارش'))
+  await Notification.create({
+    userId: u._id,
+    type: 'payment.submitted',
+    message: 'اعلان آزمایشی گزارش',
+    dedupeKey: 'report:' + u._id,
+  });
+await PaymentModel.create({
+  studentId: users[0]!._id,
+  studentName: 'آرمان رضایی',
+  amount: 4500000,
+  amountDueSnapshot: 4500000,
+  months: 1,
+  method: 'cash',
+  paidAt: tehranDate(),
+  status: 'approved',
+});
 await StudentProfile.create(
   users
     .filter((user) => user.role === 'student')

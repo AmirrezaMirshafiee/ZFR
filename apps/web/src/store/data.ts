@@ -1,6 +1,11 @@
 import { createApi, type BaseQueryFn } from '@reduxjs/toolkit/query/react';
 import { api, ApiError, type RequestOptions } from '../lib/api';
 import type {
+  Dashboard,
+  ReportKind,
+  ReportPage,
+  StudioSettings,
+  SmsInfo,
   StudentDashboard,
   Preferences,
   BillingSettings,
@@ -20,7 +25,13 @@ type ArchiveItem = Pick<
   'id' | 'number' | 'publishedAt' | 'status' | 'pdfStatus'
 > & { snapshot: Pick<ProgramVersion['snapshot'], 'title' | 'startDate' | 'endDate'> };
 type Page<T> = { items: T[]; total: number; pages: number; page: number };
-type Notice = { id: string; type: string; message: string; createdAt: string };
+type Notice = {
+  readAt: string | null;
+  id: string;
+  type: string;
+  message: string;
+  createdAt: string;
+};
 type SessionDay = {
   programId: string;
   dayTitle: string;
@@ -53,6 +64,7 @@ export function url(path: string, params: QueryParams = {}) {
   return { path: values.size ? path + '?' + values : path };
 }
 export const tags = [
+  'Studio',
   'Preferences',
   'Membership',
   'Payments',
@@ -71,6 +83,8 @@ type Tag = (typeof tags)[number];
 export function changes(path: string): Tag[] {
   if (path === '/me/notification-preferences' || path === '/push/subscriptions')
     return ['Preferences'];
+  if (path === '/settings/studio') return ['Studio'];
+  if (path.startsWith('/notifications/')) return ['Notifications'];
   if (path === '/settings') return ['BillingSettings', 'Membership'];
   if (path.startsWith('/payments') || path === '/me/payments' || path.endsWith('/periods'))
     return ['Payments', 'Membership', 'Notifications', 'MyPrograms'];
@@ -93,6 +107,46 @@ export const panelApi = createApi({
   refetchOnFocus: true,
   refetchOnMountOrArgChange: 30,
   endpoints: (build) => ({
+    coachDashboard: build.query<Dashboard, void>({
+      query: () => url('/reports/dashboard'),
+      providesTags: ['Students', 'Payments', 'Programs', 'Notifications', 'Versions'],
+      keepUnusedDataFor: 0,
+    }),
+    report: build.query<ReportPage, { kind: ReportKind; params: QueryParams }>({
+      query: ({ kind, params }) => url('/reports/' + kind, params),
+      providesTags: ['Students', 'Payments', 'Programs', 'Versions'],
+      keepUnusedDataFor: 0,
+    }),
+    studio: build.query<StudioSettings, void>({
+      query: () => url('/settings/studio'),
+      providesTags: ['Studio'],
+      keepUnusedDataFor: 0,
+    }),
+    smsInfo: build.query<SmsInfo, void>({
+      query: () => url('/settings/sms'),
+      keepUnusedDataFor: 0,
+    }),
+    unread: build.query<{ count: number }, void>({
+      query: () => url('/notifications/unread-count'),
+      providesTags: ['Notifications'],
+      keepUnusedDataFor: 0,
+    }),
+    failures: build.query<
+      Page<{
+        id: string;
+        name: string;
+        channel: string;
+        type: string;
+        attempts: number;
+        reason: string;
+        updatedAt: string;
+      }>,
+      QueryParams
+    >({
+      query: (p) => url('/notifications/deliveries', p),
+      providesTags: ['Notifications'],
+      keepUnusedDataFor: 0,
+    }),
     dashboard: build.query<StudentDashboard, void>({
       query: () => url('/me/dashboard'),
       providesTags: ['Membership', 'Payments', 'MyPrograms', 'Notifications'],

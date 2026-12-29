@@ -1,3 +1,6 @@
+import { centerRouter } from './modules/notifications/center.js';
+import { reportsRouter } from './modules/reports/routes.js';
+import { studioRouter } from './modules/settings/studio.js';
 import { pushRouter } from './modules/notifications/push.js';
 import { billingRouter } from './modules/billing/routes.js';
 import {
@@ -62,10 +65,12 @@ export function createApp(
   app.use('/api/v1/auth', authRouter(config, overrides.sms ?? createSmsAdapter(config)));
   app.use('/api/v1', authenticate, passwordChanged);
   app.use('/api/v1', pushRouter(config));
+  app.use('/api/v1/reports', reportsRouter());
+  app.use('/api/v1/settings', studioRouter(config));
   app.use('/api/v1', billingRouter());
   app.use('/api/v1', trainingRouter());
   app.use('/api/v1/me', studentTrainingRouter());
-  app.use('/api/v1/notifications', notificationRouter());
+  app.use('/api/v1/notifications', centerRouter(), notificationRouter());
   app.use('/api/v1/files', fileRouter(overrides.storage ?? createStorage(config)));
   app.use('/api/v1/students', studentsRouter());
   app.use('/api/v1/me/profile', selfProfileRouter());

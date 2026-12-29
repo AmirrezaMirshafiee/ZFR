@@ -4,7 +4,9 @@ import { useCommand } from '@/store/commands';
 import Link from 'next/link';
 import Image from 'next/image';
 import { usePathname } from 'next/navigation';
-import { useState, type ReactNode } from 'react';
+import { useAppDispatch } from '@/store';
+import { panelApi } from '@/store/data';
+import { useEffect, useState, type ReactNode } from 'react';
 import {
   LayoutDashboard,
   Users,
@@ -34,9 +36,10 @@ const coachLinks = [
   { title: 'برنامه‌ها', icon: Layers3, href: '/coach/programs' },
   { title: 'تقویم', icon: CalendarDays, href: '/coach/calendar' },
   { title: 'پرداخت‌ها', href: '/coach/payments', icon: CreditCard },
-  { title: 'گزارش‌ها', icon: ChartNoAxesCombined },
+  { title: 'گزارش‌ها', href: '/coach/reports', icon: ChartNoAxesCombined },
   { title: 'اعلان‌ها', icon: Bell, href: '/coach/notifications' },
-  { title: 'حساب من', icon: Settings2, href: '/coach/account' },
+  { title: 'تنظیمات', href: '/coach/settings', icon: Settings2 },
+  { title: 'حساب من', icon: UserRound, href: '/coach/account' },
 ];
 const studentLinks = [
   { title: 'خانه', icon: House, href: '/student' },
@@ -158,6 +161,9 @@ export function PanelShell({
           </div>
           <div className="topbar-actions">
             <time>{date}</time>
+            {session.user.role !== 'assistant' && (
+              <LiveBell key={session.user.id} student={student} />
+            )}
             <ThemeToggle />
             <Link
               href={student ? '/student/account' : '/coach/account'}
@@ -270,5 +276,49 @@ export function AccountCard({ session }: { session: AuthResponse }) {
         />
       )}
     </>
+  );
+}
+
+function LiveBell({ student }: { student: boolean }) {
+  const dispatch = useAppDispatch();
+  const [waiting, setWaiting] = useState(true);
+  const unread = panelApi.useUnreadQuery(undefined, { pollingInterval: waiting ? 30000 : 0 });
+  useEffect(() => {
+    if (!window.EventSource) return;
+    const stream = new EventSource('/api/v1/notifications/stream');
+    let previous = '';
+    stream.onmessage = (event) => {
+      setWaiting(false);
+      if (previous !== event.data)
+        dispatch(
+          panelApi.util.invalidateTags([
+            'Notifications',
+            ...(student
+              ? (['MyPrograms', 'Membership', 'Payments'] as const)
+              : (['Payments', 'Programs'] as const)),
+          ]),
+        );
+      previous = event.data;
+    };
+    stream.onerror = () => {
+      previous = '';
+      setWaiting(true);
+    };
+    stream.addEventListener('expired', () => {
+      stream.close();
+      window.dispatchEvent(new Event('zfr:expired'));
+    });
+    return () => stream.close();
+  }, [student, dispatch]);
+  const count = unread.data?.count ?? 0;
+  return (
+    <Link
+      className="live-bell"
+      href={student ? '/student/notifications' : '/coach/notifications'}
+      aria-label={'پیام‌های خوانده‌نشده، ' + count.toLocaleString('fa-IR')}
+    >
+      <Bell size={20} />
+      {count > 0 && <b aria-live="polite">{count > 99 ? '۹۹+' : count.toLocaleString('fa-IR')}</b>}
+    </Link>
   );
 }

@@ -1,3 +1,5 @@
+import type { SmsInfo } from '@zfr/shared';
+import { z } from 'zod';
 import type { Config } from '../../core/config.js';
 export type SmsMessage = {
   mobile: string;
@@ -16,15 +18,7 @@ export interface SmsAdapter {
 export function createSmsAdapter(config: Config): SmsAdapter {
   if (config.SMS_PROVIDER === 'limo') {
     async function call(path: string, body: unknown) {
-      if (!config.SMS_KEY) throw new Error('SMS_UNAVAILABLE');
-      const response = await fetch(`https://api.limosms.com/api/${path}`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', ApiKey: config.SMS_KEY },
-        body: JSON.stringify(body),
-        signal: AbortSignal.timeout(10000),
-      });
-      if (!response.ok) throw new Error('SMS_DELIVERY_UNCONFIRMED');
-      const data: unknown = await response.json();
+      const data: unknown = await limo(config, path, body);
       if (
         !data ||
         typeof data !== 'object' ||
@@ -106,5 +100,79 @@ export function createSmsAdapter(config: Config): SmsAdapter {
       });
       if (!response.ok) throw new Error('SMS_DELIVERY_FAILED');
     },
+  };
+}
+
+async function limo(config: Config, path: string, body: unknown): Promise<unknown> {
+  if (!config.SMS_KEY) throw new Error('SMS_UNAVAILABLE');
+  const response = await fetch('https://api.limosms.com/api/' + path, {
+    method: 'POST',
+    redirect: 'error',
+    headers: { 'Content-Type': 'application/json', ApiKey: config.SMS_KEY },
+    body: JSON.stringify(body),
+    signal: AbortSignal.timeout(10000),
+  });
+  if (!response.ok) throw new Error('SMS_DELIVERY_UNCONFIRMED');
+  return response.json();
+}
+const metric = z
+  .union([z.number(), z.string().trim().min(1)])
+  .transform(Number)
+  .pipe(z.number().finite().nonnegative());
+export async function smsInfo(config: Config): Promise<SmsInfo> {
+  const info: SmsInfo = {
+    connected: false,
+    credit: null,
+    smsCount: null,
+    rates: [],
+    patternCount: null,
+    sender: Boolean(config.SMS_SENDER),
+    configured: Object.entries({
+      'انتشار برنامه': config.SMS_PROGRAM_PATTERN,
+      'تأیید پرداخت': config.SMS_PAYMENT_APPROVED_PATTERN,
+      'رد رسید': config.SMS_PAYMENT_REJECTED_PATTERN,
+      'پرداخت ناقص': config.SMS_PAYMENT_PARTIAL_PATTERN,
+      'یادآوری عضویت': config.SMS_RENEWAL_PATTERN,
+    })
+      .filter(([, id]) => !!id)
+      .map(([label]) => label),
+  };
+  if (config.SMS_PROVIDER !== 'limo' || !config.SMS_KEY) return info;
+  const [balance, patterns] = await Promise.all([
+    limo(config, 'getcurrentcredit', {}),
+    limo(config, 'GetPatterns', {}),
+  ]);
+  const { result } = z
+    .object({
+      success: z.literal(true),
+      result: z.object({
+        credit: metric,
+        userSmsPrice: z.record(z.string(), z.unknown()),
+        smsCount: metric,
+      }),
+    })
+    .parse(balance);
+  const list = z.object({ success: z.literal(true), data: z.array(z.unknown()) }).parse(patterns);
+  return {
+    ...info,
+    connected: true,
+    credit: result.credit,
+    smsCount: result.smsCount,
+    rates: [
+      '1000',
+      '2000',
+      '3000',
+      '50001',
+      '50002',
+      '9000',
+      'Simcard',
+      'IdehPayam',
+      'AryanTel',
+      'Asanak',
+    ].flatMap((operator) => {
+      const price = metric.safeParse(result.userSmsPrice['op_' + operator]);
+      return price.success && price.data > 0 ? [{ operator, rial: price.data }] : [];
+    }),
+    patternCount: list.data.length,
   };
 }

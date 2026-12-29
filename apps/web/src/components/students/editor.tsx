@@ -75,12 +75,14 @@ export function CredentialTicket({
   );
 }
 export function StudentEditor({
+  defaultDuration = 1,
   student,
   csrfToken,
   self = false,
   onSaved,
   onBusy,
 }: {
+  defaultDuration?: number;
   student?: Student;
   csrfToken: string;
   self?: boolean;
@@ -260,7 +262,7 @@ export function StudentEditor({
                 label="مدت پیش‌فرض (ماه شمسی)"
                 name="defaultDuration"
                 required
-                defaultValue={student?.defaultDuration ?? 1}
+                defaultValue={student?.defaultDuration ?? defaultDuration}
                 inputMode="numeric"
                 hint="۱ تا ۲۴ ماه؛ برای دوره‌های آینده"
               />

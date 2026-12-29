@@ -44,6 +44,7 @@ const version = new Schema(
     number: { type: Number, required: true },
     snapshot: { type: Schema.Types.Mixed, required: true },
     guides: Schema.Types.Mixed,
+    pdfStyle: { type: Schema.Types.Mixed, select: false },
     studentName: String,
     coachName: String,
     publishedAt: { type: Date, default: Date.now },
@@ -70,6 +71,7 @@ const grant = new Schema({
   grantedAt: { type: Date, default: Date.now },
 });
 grant.index({ studentId: 1, versionId: 1 }, { unique: true });
+grant.index({ versionId: 1 });
 export const AccessGrant = model('AccessGrant', grant);
 const notice = new Schema(
   {
@@ -82,4 +84,5 @@ const notice = new Schema(
   },
   opts,
 );
+notice.index({ userId: 1, readAt: 1, createdAt: -1 });
 export const Notification = model('Notification', notice);

@@ -1,3 +1,4 @@
+import { getStudio } from '../settings/studio.js';
 import mongoose from 'mongoose';
 import { addDays, tehranDate } from '@zfr/shared';
 import { User } from '../../core/models.js';
@@ -10,7 +11,8 @@ export async function scheduleReminders(now = new Date()) {
     { status: 'active', endDate: { $lt: today } },
     { $set: { status: 'expired' } },
   );
-  const windows = [3, 1, 0].map((days) => addDays(today, days));
+  const { reminderDays } = await getStudio();
+  const windows = reminderDays.map((days) => addDays(today, days));
   const candidates = BillingPeriod.find({
     status: 'active',
     endDate: { $in: windows },
@@ -31,7 +33,7 @@ export async function scheduleReminders(now = new Date()) {
         }).session(session)
       )
         return;
-      const days = [3, 1, 0][windows.indexOf(candidate.endDate)]!;
+      const days = reminderDays[windows.indexOf(candidate.endDate)]!;
       const message = days
         ? 'تا پایان عضویت شما ' + days.toLocaleString('fa-IR') + ' روز باقی مانده است.'
         : 'امروز آخرین روز عضویت شماست.';

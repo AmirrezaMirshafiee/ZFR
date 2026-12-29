@@ -1,5 +1,9 @@
 'use client';
 import Link from 'next/link';
+import { useState } from 'react';
+import { toast } from 'sonner';
+import { useCommand } from '@/store/commands';
+import { Failures } from '../management/failures';
 
 import { tehranDate, addDays, formatPersianDate } from '@zfr/shared';
 import { Archive, ArrowLeft } from 'lucide-react';
@@ -164,23 +168,65 @@ export function StudentPrograms() {
     </>
   );
 }
-export function Notifications() {
+export function Notifications({
+  csrfToken,
+  coach = false,
+}: {
+  csrfToken: string;
+  coach?: boolean;
+}) {
+  const api = useCommand();
+  const unread = panelApi.useUnreadQuery();
+  const [busy, setBusy] = useState('');
+  async function mark(id: string) {
+    setBusy(id);
+    try {
+      await api('/notifications/' + (id === 'all' ? 'read-all' : id + '/read'), {
+        method: 'POST',
+        csrfToken,
+      });
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'درخواست انجام نشد.');
+    } finally {
+      setBusy('');
+    }
+  }
   const list = useList('notifications');
   const r = resource(panelApi.useNotificationsQuery(list.params));
   return (
     <>
       <div className="page-heading">
-        <h1>اعلان‌ها</h1>
-        <Button variant="secondary" loading={r.loading} onClick={r.reload}>
-          تازه‌سازی
-        </Button>
+        <div>
+          <h1>اعلان‌ها</h1>
+          <p className="muted">
+            {(unread.data?.count ?? 0).toLocaleString('fa-IR')} پیام خوانده‌نشده
+          </p>
+        </div>
+        <div className="manage-tools">
+          <Button
+            loading={busy === 'all'}
+            disabled={!!busy || !unread.data?.count}
+            onClick={() => mark('all')}
+          >
+            خواندن همه
+          </Button>
+          <Button variant="secondary" loading={r.loading} onClick={r.reload}>
+            تازه‌سازی
+          </Button>
+        </div>
       </div>
+      {coach && <Failures />}
       <ListControls
         list={list}
         busy={r.loading}
         label="فیلتر اعلان‌ها"
         placeholder="متن اعلان…"
         filters={[
+          {
+            name: 'read',
+            label: 'وضعیت خواندن',
+            options: { all: 'همه پیام‌ها', no: 'خوانده‌نشده', yes: 'خوانده‌شده' },
+          },
           {
             name: 'kind',
             label: 'نوع اعلان',
@@ -197,7 +243,10 @@ export function Notifications() {
         <LoadState error={r.error} reload={r.reload} />
       ) : r.data.items.length ? (
         r.data.items.map((n) => (
-          <article className="card notification-card" key={n.id}>
+          <article
+            className={'card notification-card' + (!n.readAt ? ' is-unread' : '')}
+            key={n.id}
+          >
             <span className="badge blue">
               {n.type.endsWith('.failed')
                 ? 'نیاز به بررسی'
@@ -206,6 +255,17 @@ export function Notifications() {
                   : 'پرداخت و عضویت'}
             </span>
             <p>{n.message}</p>
+            {!n.readAt && (
+              <Button
+                size="small"
+                variant="secondary"
+                loading={busy === n.id}
+                disabled={!!busy}
+                onClick={() => mark(n.id)}
+              >
+                خواندم
+              </Button>
+            )}
             <small>
               {new Date(n.createdAt).toLocaleString('fa-IR', { timeZone: 'Asia/Tehran' })}
             </small>

@@ -1,3 +1,4 @@
+import { pdfStyle } from '../settings/studio.js';
 import { dashboard } from './dashboard.js';
 import { lockStudent } from '../billing/service.js';
 import { listQuery, byName, order, search, pageResult, literalSearch } from '../../core/list.js';
@@ -60,6 +61,7 @@ const versionFilter = (q: z.infer<typeof versionQuery>) => ({
 const view = (doc: { toObject: () => Record<string, unknown> }) => {
   const { _id, __v: _, ...data } = doc.toObject();
   void _;
+  delete data.pdfStyle;
   return { ...data, id: String(_id) };
 };
 async function activeStudent(studentId: string, session?: mongoose.ClientSession) {
@@ -246,6 +248,7 @@ export function trainingRouter() {
               number,
               snapshot: body,
               guides,
+              pdfStyle: await pdfStyle(session),
               studentName: student.name,
               coachName: principal(req).user.name,
             },
@@ -457,11 +460,15 @@ export function notificationRouter() {
   const r = Router();
   r.get('/', async (req, res) => {
     const q = listQuery
-      .extend({ kind: z.enum(['failed', 'program', 'billing']).optional() })
+      .extend({
+        read: z.enum(['yes', 'no']).optional(),
+        kind: z.enum(['failed', 'program', 'billing']).optional(),
+      })
       .parse(req.query);
     const filter = {
       userId: principal(req).user.id,
       ...search(q.q, 'message'),
+      ...(q.read ? { readAt: q.read === 'yes' ? { $ne: null } : null } : {}),
       ...(q.kind
         ? {
             type:
@@ -485,6 +492,7 @@ export function notificationRouter() {
     };
     const [items, total] = await Promise.all([
       Notification.find(filter)
+        .select('type message createdAt readAt versionId')
         .sort(order(q.sort, 'message'))
         .skip((q.page - 1) * 30)
         .limit(30),

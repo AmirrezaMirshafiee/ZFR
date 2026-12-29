@@ -1,9 +1,10 @@
 import Link from 'next/link';
-import { requireCoach } from '@/lib/auth';
+import { requireCoach, serverApi } from '@/lib/auth';
 import { StudentEditor } from '@/components/students/editor';
 export const metadata = { title: 'شاگرد جدید' };
 export default async function Page() {
   const session = await requireCoach();
+  const { defaultDuration } = await serverApi<{ defaultDuration: number }>('/settings/studio');
   return (
     <>
       <div className="profile-breadcrumb">
@@ -17,7 +18,7 @@ export default async function Page() {
         </div>
       </div>
       <section className="card editor-card">
-        <StudentEditor csrfToken={session.csrfToken} />
+        <StudentEditor defaultDuration={defaultDuration} csrfToken={session.csrfToken} />
       </section>
     </>
   );

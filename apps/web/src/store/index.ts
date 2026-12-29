@@ -43,6 +43,9 @@ const lists = createSlice({
   name: 'lists',
   initialState: {} as Record<string, QueryParams>,
   reducers: {
+    removeList(state, { payload }: PayloadAction<string>) {
+      delete state[payload];
+    },
     setList(state, { payload }: { payload: { key: string; params: QueryParams } }) {
       state[payload.key] = payload.params;
     },
@@ -51,7 +54,7 @@ const lists = createSlice({
     builder.addCase(panelApi.util.resetApiState, () => ({}));
   },
 });
-export const { setList } = lists.actions;
+export const { removeList, setList } = lists.actions;
 export function makeStore(theme: Theme = 'light') {
   const preferenceReducer = persistReducer(
     { key: 'zfr-ui', version: 1, storage: themeStorage, whitelist: ['theme'] },

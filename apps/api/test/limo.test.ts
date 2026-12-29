@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createSmsAdapter } from '../src/modules/notifications/sms';
+import { createSmsAdapter, smsInfo } from '../src/modules/notifications/sms';
 import { loadConfig } from '../src/core/config';
 const config = () =>
   loadConfig({
@@ -89,4 +89,48 @@ describe('Limo API contract', () => {
       31, 32, 33, 34,
     ]);
   });
+});
+
+it('reads only Limo credit and pattern metadata, with no redirects or personal data in the result', async () => {
+  const fetcher = vi
+    .fn()
+    .mockResolvedValueOnce(
+      Response.json({
+        success: true,
+        result: {
+          credit: '15000',
+          smsCount: 7,
+          userSmsPrice: { userId: 'hidden', op_1000: 2000, op_2000: 0, op_unknown: 3000 },
+          firstName: 'hidden',
+        },
+      }),
+    )
+    .mockResolvedValueOnce(Response.json({ success: true, data: [] }));
+  vi.stubGlobal('fetch', fetcher);
+  const result = await smsInfo(config());
+  expect(result).toEqual({
+    connected: true,
+    credit: 15000,
+    smsCount: 7,
+    rates: [{ operator: '1000', rial: 2000 }],
+    patternCount: 0,
+    configured: [],
+    sender: false,
+  });
+  expect(fetcher.mock.calls.map(([url]) => url.split('/').pop())).toEqual([
+    'getcurrentcredit',
+    'GetPatterns',
+  ]);
+  expect(
+    fetcher.mock.calls.every(
+      ([, options]) => options.redirect === 'error' && options.body === '{}',
+    ),
+  ).toBe(true);
+});
+it('does not claim a working connection on malformed account data', async () => {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () => Response.json({ success: true, result: { credit: null }, data: [] })),
+  );
+  await expect(smsInfo(config())).rejects.toThrow();
 });

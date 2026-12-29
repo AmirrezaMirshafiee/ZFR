@@ -1,3 +1,5 @@
+import ExcelJS from 'exceljs';
+import { Assignment } from '../src/modules/training/models';
 import * as webpush from 'web-push';
 import { Subscription } from '../src/modules/notifications/push';
 import { notify } from '../src/modules/notifications/notify';
@@ -1067,6 +1069,26 @@ describe('training phase 4', () => {
     await login(other, '09123456781');
     expect((await other.get(`/api/v1/files/${file._id}/url`)).status).toBe(404);
   });
+  it('freezes PDF branding before the worker renders the version and never exposes it to the client', async () => {
+    const f = await fixture();
+    const csrf = (await f.agent.get('/api/v1/auth/me')).body.csrfToken;
+    const initial = (await f.agent.get('/api/v1/settings/studio')).body;
+    const save = (value: object) =>
+      f.agent
+        .put('/api/v1/settings/studio')
+        .set('Origin', origin)
+        .set('X-ZFR-CSRF', csrf)
+        .send(value)
+        .expect(200);
+    const custom = (await save({ ...initial, pdfTheme: 'ocean', pdfFooter: 'متن نسخه اول' })).body;
+    const { version } = await publish(f, 0);
+    expect(version.pdfStyle).toBeUndefined();
+    await save({ ...custom, pdfTheme: 'mono', pdfFooter: 'متن نسخه بعدی' });
+    await generateVersionPdf(version.id, storage, async (data) => {
+      expect(data.style).toEqual({ pdfTheme: 'ocean', pdfFooter: 'متن نسخه اول', logo: null });
+      return Buffer.from('%PDF-1.7 stored');
+    });
+  });
   it('publishes atomically, preserves v1 and its PDF when bank and draft change', async () => {
     const f = await fixture();
     const v1 = await publish(f, 0);
@@ -1953,4 +1975,251 @@ describe('student notification preferences and device lifecycle', () => {
       expect((await Delivery.findOne())?.status).toBe('cancelled');
     },
   );
+});
+
+describe('coach reports and operations', () => {
+  it('reconciles daily and monthly income, filters, pages and audited RTL spreadsheets', async () => {
+    const coach = await user('coach'),
+      student = await user('student', { mobile: '09123456000' }),
+      agent = request.agent(app);
+    await login(agent);
+    const today = tehranDate(),
+      studentId = student._id;
+    const base = {
+      studentId,
+      studentName: '=2+2',
+      paidAt: today,
+      amount: 5000,
+      amountDueSnapshot: 6000,
+      method: 'card' as const,
+      months: 1,
+    };
+    await PaymentModel.create([
+      ...Array.from({ length: 31 }, () => ({
+        ...base,
+        status: 'approved' as const,
+        discount: 1000,
+      })),
+      { ...base, status: 'pending' },
+      { ...base, status: 'rejected' },
+      { ...base, method: 'free', status: 'approved', amount: 0 },
+      { ...base, status: 'approved', paidAt: addDays(today, -65) },
+      { ...base, status: 'partial' },
+    ]);
+    const partial = await PaymentModel.create({
+      ...base,
+      status: 'partial',
+      amount: 3000,
+      studentName: 'رضايی',
+    });
+    await BillingPeriod.create({
+      studentId,
+      paymentId: partial._id,
+      startDate: today,
+      endDate: addDays(today, 30),
+      kind: 'exception',
+    });
+    const dash = await agent.get('/api/v1/reports/dashboard').expect(200);
+    expect(dash.body).toMatchObject({
+      daily: 158000,
+      monthly: 158000,
+      receipts: 32,
+      counts: { pending: 1 },
+    });
+    const second = await agent.get('/api/v1/reports/income?page=2').expect(200);
+    expect(second.body).toMatchObject({ total: 32, pages: 2, amount: 158000 });
+    expect(second.body.items).toHaveLength(2);
+    expect(
+      (await agent.get('/api/v1/reports/income').query({ q: 'رضایی', filter: 'partial' })).body,
+    ).toMatchObject({ amount: 3000, total: 1 });
+    expect((await agent.get('/api/v1/reports/debtors')).body).toMatchObject({
+      amount: 4000,
+      total: 2,
+    });
+    const excel = await agent
+      .get('/api/v1/reports/export?kind=income&page=2')
+      .buffer(true)
+      .parse((r, cb) => {
+        const chunks: Buffer[] = [];
+        r.on('data', (c) => chunks.push(c));
+        r.on('end', () => cb(null, Buffer.concat(chunks)));
+      })
+      .expect(200);
+    const book = new ExcelJS.Workbook();
+    await book.xlsx.load(excel.body);
+    const sheet = book.worksheets[0]!;
+    expect(sheet.views[0]?.rightToLeft).toBe(true);
+    expect(sheet.rowCount).toBe(34);
+    expect(sheet.getCell('E1').value).toBe(dash.body.monthly / 10);
+    expect(sheet.getRows(3, 32)!.reduce((sum, r) => sum + Number(r.getCell(5).value), 0)).toEqual(
+      second.body.amount / 10,
+    );
+    expect(sheet.getCell('A5').value).toBe('=2+2');
+    expect(
+      await Audit.countDocuments({ actorId: coach._id, action: 'report.export', target: 'income' }),
+    ).toBe(1);
+    for (const args of [
+      { from: today },
+      { from: today, to: addDays(today, -1) },
+      { from: today, to: addDays(today, 366) },
+      { filter: 'unknown' },
+      { page: 0 },
+    ])
+      await agent.get('/api/v1/reports/income').query(args).expect(422);
+  });
+  it('counts renewals after first membership, current grants, expiring terms and PDF errors', async () => {
+    await user('coach');
+    const agent = request.agent(app);
+    await login(agent);
+    const student = await user('student', { mobile: '09123456000' }),
+      studentId = student._id,
+      today = tehranDate();
+    await StudentProfile.create({
+      userId: studentId,
+      name: student.name,
+      searchName: student.name,
+      type: 'online',
+    });
+    await BillingPeriod.create({
+      studentId,
+      startDate: addDays(today, -30),
+      endDate: addDays(today, -1),
+    });
+    const term = await BillingPeriod.create({
+      studentId,
+      startDate: today,
+      endDate: addDays(today, 3),
+    });
+    const plan = await Assignment.create({
+      studentId,
+      title: 'تمرین قدرتی',
+      days: [],
+      state: 'published',
+      startDate: today,
+    });
+    const version = await Version.create({
+      studentId,
+      assignmentId: plan._id,
+      pdfStatus: 'failed',
+      snapshot: { startDate: today, endDate: today },
+      number: 1,
+    });
+    expect((await agent.get('/api/v1/reports/students?filter=missing')).body.total).toBe(1);
+    await AccessGrant.create({ studentId, versionId: version._id, billingPeriodId: term._id });
+    expect((await agent.get('/api/v1/reports/dashboard')).body.counts).toMatchObject({
+      total: 1,
+      online: 1,
+      active: 1,
+      expiring: 1,
+      failed: 1,
+      missing: 0,
+    });
+    expect((await agent.get('/api/v1/reports/programs?filter=failed')).body.total).toBe(1);
+    expect((await agent.get('/api/v1/reports/renewals')).body.total).toBe(1);
+  });
+  it.each(['assistant', 'student'] as const)(
+    'keeps reports, deliveries and settings away from %s',
+    async (role) => {
+      await user(role);
+      const agent = request.agent(app);
+      await login(agent);
+      for (const path of [
+        'reports/dashboard',
+        'reports/income',
+        'reports/export?kind=income',
+        'settings/studio',
+        'settings/sms',
+        'notifications/deliveries',
+      ])
+        await agent.get('/api/v1/' + path).expect(403);
+    },
+  );
+  it('protects notification ownership and does not expose gateway details in failure logs', async () => {
+    const a = await user('coach'),
+      b = await user('student', { mobile: '09123456000' }),
+      agent = request.agent(app),
+      auth = await login(agent);
+    const [first, other] = await Notification.create([
+      { userId: a._id, dedupeKey: 'mine', message: 'خبر' },
+      { userId: b._id, dedupeKey: 'theirs' },
+    ]);
+    await Delivery.create({
+      notificationId: first!._id,
+      dedupeKey: 'private-ref',
+      status: 'failed',
+      error: 'gateway-internals',
+    });
+    const post = (path: string) =>
+      agent
+        .post('/api/v1/notifications/' + path)
+        .set('Origin', origin)
+        .set('X-ZFR-CSRF', auth.body.csrfToken);
+    await agent.post('/api/v1/notifications/read-all').set('Origin', origin).expect(403);
+    await post(other!._id + '/read').expect(404);
+    expect((await agent.get('/api/v1/notifications/unread-count')).body.count).toBe(1);
+    await post(first!._id + '/read').expect(204);
+    await post(first!._id + '/read').expect(204);
+    expect((await agent.get('/api/v1/notifications?read=no')).body.total).toBe(0);
+    expect((await agent.get('/api/v1/notifications?read=yes')).body.total).toBe(1);
+    await post('read-all').expect(204);
+    expect((await Notification.findById(other!._id))?.readAt).toBeNull();
+    const log = await agent.get('/api/v1/notifications/deliveries').expect(200);
+    expect(log.body.total).toBe(1);
+    expect(
+      (await agent.get('/api/v1/notifications/deliveries').query({ q: 'ناشناس' })).body.total,
+    ).toBe(0);
+    expect(
+      (await agent.get('/api/v1/notifications/deliveries').query({ q: 'آزمایشی', channel: 'sms' }))
+        .body.total,
+    ).toBe(1);
+    expect(log.text).not.toMatch(/gateway-internals|private-ref/);
+  });
+  it('validates, normalizes and applies settings with optimistic concurrency', async () => {
+    await user('coach');
+    const agent = request.agent(app),
+      auth = await login(agent);
+    const initial = (await agent.get('/api/v1/settings/studio')).body;
+    const save = (value: unknown) =>
+      agent
+        .put('/api/v1/settings/studio')
+        .set('Origin', origin)
+        .set('X-ZFR-CSRF', auth.body.csrfToken)
+        .send(value as object);
+    await save({ ...initial, defaultDuration: 25 }).expect(422);
+    await save({ ...initial, logo: 'data:image/png;base64,AAAA' }).expect(422);
+    await save({ ...initial, reminderDays: [1, 1] }).expect(422);
+    const logo = await sharp({
+      create: { width: 10, height: 10, channels: 3, background: 'white' },
+    })
+      .png()
+      .toBuffer();
+    const saved = await save({
+      ...initial,
+      logo: 'data:image/png;base64,' + logo.toString('base64'),
+      defaultDuration: 4,
+      reminderDays: [1],
+      messages: { 'membership.reminder': '{name} عزیز، {message}' },
+    }).expect(200);
+    expect(saved.body.logo).toMatch(/^data:image\/webp/);
+    expect(saved.body.revision).toBe(1);
+    await save(initial).expect(409);
+    const { body } = await agent
+      .post('/api/v1/students')
+      .set('Origin', origin)
+      .set('X-ZFR-CSRF', auth.body.csrfToken)
+      .send({ name: 'شاگرد جدید', mobile: '09123456000' })
+      .expect(201);
+    expect(body.student.defaultDuration).toBe(4);
+    const today = tehranDate();
+    await BillingPeriod.create({
+      studentId: body.student.id,
+      startDate: today,
+      endDate: addDays(today, 3),
+    });
+    await scheduleReminders();
+    expect(await Notification.countDocuments()).toBe(0);
+    await scheduleReminders(new Date(Date.now() + 2 * 86400000));
+    expect((await Notification.findOne())?.message).toContain('شاگرد جدید عزیز،');
+    expect((await agent.get('/api/v1/settings/sms')).body.connected).toBe(false);
+  });
 });

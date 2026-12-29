@@ -1,3 +1,4 @@
+import { Studio } from '../modules/settings/studio.js';
 import { Preference, Subscription } from '../modules/notifications/push.js';
 import { DownloadLog } from '../modules/files/routes.js';
 import { Delivery } from '../modules/notifications/delivery.js';
@@ -27,6 +28,7 @@ export async function connectDb(uri: string) {
       Subscription,
       DownloadLog,
       Settings,
+      Studio,
       PaymentModel,
       Delivery,
       ExerciseModel,

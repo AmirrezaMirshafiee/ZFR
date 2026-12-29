@@ -64,6 +64,7 @@ export function ListControls({
   filters = [],
   alphabetical = false,
   calendar = false,
+  report = false,
   compact = false,
 }: {
   list: List;
@@ -73,6 +74,7 @@ export function ListControls({
   filters?: Filter[];
   alphabetical?: boolean;
   calendar?: boolean;
+  report?: boolean;
   compact?: boolean;
 }) {
   const { params } = list;
@@ -96,8 +98,17 @@ export function ListControls({
         if (calendar) {
           const from = fromJalaliInput(String(values.from)),
             to = fromJalaliInput(String(values.to));
-          if (!from || !to || to < from || Date.parse(to) - Date.parse(from) > 93 * 86400000) {
-            setError('بازه معتبر تا ۹۳ روز انتخاب کنید.');
+          if (
+            !from ||
+            !to ||
+            to < from ||
+            Date.parse(to) - Date.parse(from) > (report ? 365 : 93) * 86400000
+          ) {
+            setError(
+              report
+                ? 'بازه‌ای معتبر تا ۳۶۶ روز انتخاب کنید.'
+                : 'بازه معتبر تا ۹۳ روز انتخاب کنید.',
+            );
             return;
           }
           values.from = from;
@@ -160,8 +171,8 @@ export function ListControls({
         defaultValue={params.sort}
         icon={<ArrowDownUp size={16} />}
       >
-        <option value="newest">{calendar ? 'دیرترین جلسه' : 'جدیدترین'}</option>
-        <option value="oldest">{calendar ? 'نزدیک‌ترین جلسه' : 'قدیمی‌ترین'}</option>
+        <option value="newest">{calendar && !report ? 'دیرترین جلسه' : 'جدیدترین'}</option>
+        <option value="oldest">{calendar && !report ? 'نزدیک‌ترین جلسه' : 'قدیمی‌ترین'}</option>
         {alphabetical && <option value="name">الفبایی</option>}
       </SelectField>
       <div className="filter-actions">
