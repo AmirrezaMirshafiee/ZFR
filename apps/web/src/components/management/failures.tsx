@@ -13,7 +13,8 @@ export function Failures() {
         ارسال‌های ناموفق {data ? '(' + data.total.toLocaleString('fa-IR') + ')' : ''}
       </summary>
       <p className="muted">
-        نتیجه ارسال این پیام‌ها تأیید نشده است. پیش از ارسال مجدد، گزارش سرویس را بررسی کنید.
+        این پیام‌ها به مقصد نرسیده‌اند یا وضعیت تحویلشان مشخص نیست. پیش از ارسال دوباره، گزارش سرویس
+        را بررسی کنید.
       </p>
       <ListControls
         list={list}
@@ -35,7 +36,10 @@ export function Failures() {
           <div className="recent-item" key={d.id}>
             <span>
               {d.name} · {d.channel === 'sms' ? 'پیامک' : 'اعلان دستگاه'} ·{' '}
-              {messageLabels[d.type as keyof typeof messageLabels] || 'اعلان حساب'} · {d.reason}
+              {d.type === 'sms.test'
+                ? 'پیامک آزمایشی'
+                : messageLabels[d.type as keyof typeof messageLabels] || 'اعلان حساب'}{' '}
+              · {d.reason}
             </span>
             <small>
               {d.attempts.toLocaleString('fa-IR')} تلاش ·{' '}

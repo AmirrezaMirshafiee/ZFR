@@ -21,11 +21,12 @@ export async function recordOtp(accepted: boolean) {
     { upsert: true },
   ).catch(() => console.warn('OTP metrics unavailable'));
 }
-export async function reportFailure(kind: 'backup' | 'reminders' | 'dispatch' | 'api') {
+export async function reportFailure(kind: 'backup' | 'reminders' | 'dispatch' | 'reports' | 'api') {
   const message = {
     backup: 'پشتیبان‌گیری شبانه انجام نشد. فضای ذخیره‌سازی و تنظیمات را بررسی کنید.',
     reminders: 'اجرای یادآوری عضویت ناموفق بود.',
     dispatch: 'پردازش صف ارسال با خطا روبه‌رو شد.',
+    reports: 'دریافت گزارش تحویل از لیمو انجام نشد. پیامک‌ها دوباره ارسال نمی‌شوند.',
     api: 'خطای داخلی در سرویس ثبت شد. گزارش خطاها را بررسی کنید.',
   }[kind];
   const recipients = await User.find({ role: 'coach', status: 'active', archivedAt: null })
@@ -39,7 +40,7 @@ export async function reportFailure(kind: 'backup' | 'reminders' | 'dispatch' | 
     );
 }
 export async function monitored(
-  name: 'backup' | 'reminders' | 'dispatch',
+  name: 'backup' | 'reminders' | 'dispatch' | 'reports',
   run: () => Promise<unknown>,
 ) {
   try {

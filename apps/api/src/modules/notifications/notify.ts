@@ -24,9 +24,9 @@ export async function notify(
     ? messages[type as keyof typeof messages]
     : undefined;
   if (custom)
-    message = custom
-      .replaceAll('{name}', () => sms?.name || 'شاگرد')
-      .replaceAll('{message}', () => message);
+    message = custom.replace(/\{(name|message)\}/g, (_, field) =>
+      field === 'name' ? sms?.name || 'شاگرد' : message,
+    );
   const result = await Notification.updateOne(
     { dedupeKey: key },
     { $setOnInsert: { userId, type, message, versionId } },

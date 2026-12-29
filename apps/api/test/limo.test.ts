@@ -134,3 +134,63 @@ it('does not claim a working connection on malformed account data', async () => 
   );
   await expect(smsInfo(config())).rejects.toThrow();
 });
+
+it('picks the current team line on each send, keeps the environment fallback and prefers patterns', async () => {
+  const fetcher = vi.fn().mockImplementation(async () => Response.json({ success: true }));
+  vi.stubGlobal('fetch', fetcher);
+  const sender = vi
+    .fn()
+    .mockResolvedValueOnce('30001234')
+    .mockResolvedValueOnce('')
+    .mockResolvedValueOnce('50001234');
+  const sms = createSmsAdapter(
+    { ...config(), SMS_SENDER: '10001234', SMS_PAYMENT_APPROVED_PATTERN: '55' },
+    sender,
+  );
+  const base = { mobile: '09123456789', parameters: { name: 'شاگرد' }, idempotencyKey: 'test' };
+  for (const template of [
+    'program-published',
+    'payment-approved',
+    'membership-reminder',
+    'payment-rejected',
+  ])
+    await sms.send({ ...base, template });
+  expect(sender).toHaveBeenCalledTimes(3);
+  const payloads = fetcher.mock.calls.map(([, options]) => JSON.parse(options.body));
+  expect(payloads.map((p) => p.SenderNumber ?? p.OtpId)).toEqual([
+    '30001234',
+    55,
+    '10001234',
+    '50001234',
+  ]);
+  expect(payloads[0].Message).toContain('تیم ظفر');
+});
+
+it('reads the provider id and distinguishes an operator block from acceptance without resending', async () => {
+  const fetcher = vi
+    .fn()
+    .mockResolvedValueOnce(Response.json({ success: true, messageId: [123] }))
+    .mockResolvedValueOnce(
+      Response.json({
+        success: true,
+        data: [
+          { id: 123, statusCode: 8 },
+          { id: 567, statusCode: 0 },
+          { id: 999, statusCode: 8 },
+        ],
+      }),
+    );
+  vi.stubGlobal('fetch', fetcher);
+  const sms = createSmsAdapter({ ...config(), SMS_SENDER: '300000' });
+  expect(
+    await sms.send({
+      template: 'program-published',
+      mobile: '09123456789',
+      parameters: {},
+      idempotencyKey: 'test',
+    }),
+  ).toEqual({ providerId: '123' });
+  expect(await sms.blockedIds!(['123', '567'])).toEqual(new Set(['123']));
+  expect(fetcher.mock.calls.map(([url]) => url.split('/').pop())).toEqual(['SendSms', 'getstatus']);
+  expect(JSON.parse(fetcher.mock.calls[1]![1].body)).toEqual({ MessageId: ['123', '567'] });
+});

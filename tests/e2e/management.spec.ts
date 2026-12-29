@@ -72,6 +72,21 @@ test('coach reports reconcile, download and update unread messages across tabs',
   await expect(page.locator('.report-total strong')).toHaveText(monthly);
   await page.goto('/coach/settings');
   await expect(page.getByRole('heading', { name: 'وضعیت سرویس‌ها' })).toBeVisible();
+  await expect(page.getByText('اتصال لیمو روی این محیط تنظیم نشده است.')).toBeVisible();
+  for (const label of [
+    'انتشار برنامه',
+    'تأیید پرداخت',
+    'پرداخت ناقص',
+    'رد رسید',
+    'یادآوری عضویت',
+  ]) {
+    await expect(page.getByLabel(label, { exact: true })).toHaveValue(/\{name\}/);
+  }
+  const sender = page.getByLabel('شماره فرستنده لیمو');
+  await sender.fill('test');
+  await sender.blur();
+  await expect(sender).toHaveAttribute('aria-invalid', 'true');
+  await sender.fill('۳۰۰۰۱۲۳۴');
   await page.getByRole('button', { name: 'استعلام وضعیت لیمو' }).click();
   await expect(page.getByText('اتصال لیمو روی این محیط تنظیم نشده است.')).toBeVisible();
   await page.getByRole('button', { name: 'ویرایش اطلاعات پرداخت' }).click();
@@ -89,6 +104,7 @@ test('coach reports reconcile, download and update unread messages across tabs',
   await expect(page.getByText('تنظیمات تیم ذخیره شد.')).toBeVisible();
   await page.reload();
   await expect(page.getByLabel('متن پایین صفحه')).toHaveValue('تیم ظفر ' + mode);
+  await expect(sender).toHaveValue('30001234');
   await page.getByRole('button', { name: 'فعال کردن تم تیره' }).click();
   await check('studio');
   const badge = page.locator('.live-bell b');

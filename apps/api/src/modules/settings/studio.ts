@@ -1,7 +1,7 @@
 import mongoose, { Schema, model, type ClientSession } from 'mongoose';
 import { normalizeUpload } from '../files/normalize.js';
 import { Router } from 'express';
-import { studioDefaults, studioSchema, type StudioSettings } from '@zfr/shared';
+import { studioDefaults, studioSchema, smsSenderSchema, type StudioSettings } from '@zfr/shared';
 import { AppError } from '../../core/errors.js';
 import { csrf, requireRole, limitIp, principal } from '../../core/security.js';
 import { Audit } from '../../core/models.js';
@@ -22,6 +22,10 @@ export const Studio = model(
 export async function getStudio(session: ClientSession | null = null): Promise<StudioSettings> {
   const doc = await Studio.findOne({ key: 'studio' }).session(session).lean();
   return doc ? studioSchema.parse({ ...doc.settings, revision: doc.revision }) : studioDefaults;
+}
+export async function configuredSmsSender() {
+  const studio = await Studio.findOne({ key: 'studio' }).select('settings.smsSender').lean();
+  return smsSenderSchema.parse(studio?.settings?.smsSender ?? '');
 }
 export async function notificationMessages(
   session: ClientSession,
@@ -52,6 +56,8 @@ export function studioRouter(config: Config) {
       const current = await getStudio(session);
       if (revision !== current.revision)
         throw new AppError(409, 'CONFLICT', 'تنظیمات تغییر کرده است. صفحه را تازه کنید.');
+      // Preserve the saved sender if an older client submits only the template fields.
+      settings.smsSender ??= current.smsSender ?? '';
       if (settings.logo && settings.logo !== current.logo)
         settings.logo = await normalizeLogo(settings.logo);
       await Studio.updateOne(
@@ -68,7 +74,8 @@ export function studioRouter(config: Config) {
   });
   r.get('/sms', requireRole('coach'), limitIp('sms-info', 6, 60000), async (_req, res) => {
     try {
-      res.json(await smsInfo(config));
+      const sender = (await configuredSmsSender()) || config.SMS_SENDER;
+      res.json(await smsInfo({ ...config, SMS_SENDER: sender }));
     } catch {
       throw new AppError(
         502,

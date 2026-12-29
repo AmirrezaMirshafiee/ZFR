@@ -9,6 +9,7 @@ import {
 } from 'react-hook-form';
 import {
   mobileSchema,
+  smsSenderSchema,
   latinDigits,
   fromJalaliInput,
   cardNumberSchema,
@@ -129,6 +130,10 @@ export function useFieldBinding(props: {
           return 'مبلغ معتبر تا ۱۰۰ میلیون تومان وارد کنید.';
         }
       }
+      if (name === 'smsSender')
+        return (
+          smsSenderSchema.safeParse(value).success || 'شماره خط ارسال را با ۴ تا ۲۰ رقم وارد کنید.'
+        );
       if (name === 'mobile')
         return mobileSchema.safeParse(value).success || 'شماره موبایل معتبر وارد کنید.';
       if (name === 'code')

@@ -1,3 +1,5 @@
+import { checkSmsReports } from './modules/notifications/delivery.js';
+import { configuredSmsSender } from './modules/settings/studio.js';
 import { monitored } from './core/operations.js';
 import { makeBackup } from './core/backup.js';
 import { createPushSender } from './modules/notifications/push.js';
@@ -18,7 +20,7 @@ const agenda = new Agenda({
   backend: new MongoBackend({ address: config.MONGODB_URI, collection: 'agendaJobs' }),
   processEvery: '10 seconds',
 });
-const sms = createSmsAdapter(config);
+const sms = createSmsAdapter(config, configuredSmsSender);
 const push = createPushSender(config);
 agenda.define(
   'outbox.dispatch',
@@ -44,7 +46,15 @@ agenda.define(
   },
   { concurrency: 1, lockLifetime: 3600000 },
 );
+agenda.define(
+  'sms.reports',
+  async () => {
+    await monitored('reports', () => checkSmsReports(sms));
+  },
+  { concurrency: 1, lockLifetime: 120000 },
+);
 await agenda.start();
+if (sms.available && sms.blockedIds) await agenda.every('1 minute', 'sms.reports');
 if (config.BACKUP_DIR)
   await agenda.every('0 2 * * *', 'backup.nightly', undefined, {
     timezone: TIME_ZONE,

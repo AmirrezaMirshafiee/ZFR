@@ -12,10 +12,11 @@ export interface SmsAdapter {
   retrySafe?: boolean;
   requestCode?(mobile: string): Promise<void>;
   verifyCode?(mobile: string, code: string): Promise<boolean>;
-  send(message: SmsMessage): Promise<void>;
+  send(message: SmsMessage): Promise<void | { providerId: string }>;
+  blockedIds?(ids: string[]): Promise<Set<string>>;
 }
 // The gateway must deduplicate Idempotency-Key, including after timeouts.
-export function createSmsAdapter(config: Config): SmsAdapter {
+export function createSmsAdapter(config: Config, readSender?: () => Promise<string>): SmsAdapter {
   if (config.SMS_PROVIDER === 'limo') {
     async function call(path: string, body: unknown) {
       const data: unknown = await limo(config, path, body);
@@ -26,20 +27,41 @@ export function createSmsAdapter(config: Config): SmsAdapter {
         typeof data.success !== 'boolean'
       )
         throw new Error('SMS_INVALID_RESPONSE');
-      return data.success;
+      return data as { success: boolean; messageId?: unknown };
     }
     return {
       available: Boolean(config.SMS_KEY),
       retrySafe: false,
       async requestCode(mobile) {
-        if (!(await call('sendcode', { Mobile: mobile, Footer: config.SMS_FOOTER })))
+        if (!(await call('sendcode', { Mobile: mobile, Footer: config.SMS_FOOTER })).success)
           throw new Error('SMS_DELIVERY_FAILED');
       },
       async verifyCode(mobile, code) {
-        return call('CheckCode', { Mobile: mobile, Code: code });
+        return (await call('CheckCode', { Mobile: mobile, Code: code })).success;
+      },
+      async blockedIds(ids) {
+        const requested = new Set(ids);
+        if (!ids.length) return new Set();
+        const response = z
+          .object({
+            success: z.literal(true),
+            data: z.array(
+              z.object({
+                id: z.union([z.string(), z.number()]),
+                statusCode: z.union([z.string(), z.number()]),
+              }),
+            ),
+          })
+          .parse(await limo(config, 'getstatus', { MessageId: ids }));
+        // Code 8 means operator blocked. Do not infer delivery from any other code.
+        return new Set(
+          response.data
+            .filter((row) => String(row.statusCode) === '8' && requested.has(String(row.id)))
+            .map((row) => String(row.id)),
+        );
       },
       async send(message) {
-        let ok: boolean;
+        let result;
         const templates: Record<string, [string | undefined, string]> = {
           'program-published': [
             config.SMS_PROGRAM_PATTERN,
@@ -66,21 +88,29 @@ export function createSmsAdapter(config: Config): SmsAdapter {
         if (!template) throw new Error('SMS_TEMPLATE_REQUIRED');
         const [pattern, text] = template;
         if (pattern)
-          ok = await call('sendpatternmessage', {
+          result = await call('sendpatternmessage', {
             OtpId: Number(pattern),
             ReplaceToken: [message.parameters.name || 'شاگرد'],
             MobileNumber: message.mobile,
             Send: true,
           });
-        else if (config.SMS_SENDER)
-          ok = await call('SendSms', {
-            SenderNumber: config.SMS_SENDER,
+        else {
+          const sender = (await readSender?.()) || config.SMS_SENDER;
+          if (!sender) throw new Error('SMS_TEMPLATE_REQUIRED');
+          result = await call('SendSms', {
+            SenderNumber: sender,
             MobileNumber: [message.mobile],
             Message: 'تیم ظفر — ' + text,
             SendToBlocksNumber: false,
           });
-        else throw new Error('SMS_TEMPLATE_REQUIRED');
-        if (!ok) throw new Error('SMS_DELIVERY_FAILED');
+        }
+        if (!result.success) throw new Error('SMS_DELIVERY_FAILED');
+        const id = Array.isArray(result.messageId) ? result.messageId[0] : result.messageId;
+        if (
+          (typeof id === 'string' || typeof id === 'number') &&
+          /^[1-9]\d{0,30}$/.test(String(id))
+        )
+          return { providerId: String(id) };
       },
     };
   }

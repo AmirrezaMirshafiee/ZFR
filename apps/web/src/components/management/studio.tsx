@@ -53,11 +53,13 @@ export function Studio({ csrfToken }: { csrfToken: string }) {
   );
 }
 function Limo() {
-  const [check, result] = panelApi.useLazySmsInfoQuery({
+  const result = panelApi.useSmsInfoQuery(undefined, {
     refetchOnFocus: false,
     refetchOnReconnect: false,
+    refetchOnMountOrArgChange: 60,
   });
   const info = result.data;
+  const sender = info?.sender;
   const { data: ops } = panelApi.useOperationsQuery();
   const prices = info?.rates.map((rate) => rate.rial) ?? [];
   const accepted = ops?.smsAccepted ?? 0;
@@ -67,8 +69,8 @@ function Limo() {
         <Radio />
         لیمو اس‌ام‌اس
       </h2>
-      <p className="muted">اعتبار و وضعیت تنظیمات را بدون ارسال پیامک بررسی کنید.</p>
-      <Button variant="secondary" loading={result.isFetching} onClick={() => check()}>
+      <p className="muted">وضعیت اتصال و اعتبار حساب بدون ارسال پیامک بررسی می‌شود.</p>
+      <Button variant="secondary" loading={result.isFetching} onClick={() => result.refetch()}>
         استعلام وضعیت لیمو
       </Button>
       {result.isFetching ? (
@@ -83,6 +85,7 @@ function Limo() {
             {info.connected ? (
               <>
                 <p>اتصال برقرار است · {info.credit?.toLocaleString('fa-IR')} ریال اعتبار</p>
+                <p>ورود و بازیابی رمز به لیمو متصل است.</p>
                 <p>ظرفیت تقریبی {info.smsCount?.toLocaleString('fa-IR')} پیامک</p>
                 {!!prices.length && accepted > 0 && (
                   <p>
@@ -105,14 +108,21 @@ function Limo() {
                 )}
                 <p>
                   {info.patternCount?.toLocaleString('fa-IR')} الگو در پنل ·{' '}
-                  {info.sender ? 'خط ارسال تنظیم شده' : 'خط ارسال تنظیم نشده'}
+                  {sender ? 'خط ارسال تنظیم شده' : 'خط ارسال تنظیم نشده'}
                 </p>
+                {sender && !info.patternCount && (
+                  <p className="muted">
+                    خط ثبت شده است. وضعیت تحویل را در «اعلان‌ها» و بخش «ارسال‌های ناموفق» بررسی
+                    کنید.
+                  </p>
+                )}
                 {info.configured.length > 0 && (
                   <p>الگوهای تنظیم‌شده برای {info.configured.join('، ')}</p>
                 )}
-                {!info.sender && (!info.patternCount || info.configured.length < 5) && (
+                {!sender && (!info.patternCount || info.configured.length < 5) && (
                   <p className="muted">
-                    برای اعلان‌های بدون الگو، خط ارسال لازم است. کد ورود مستقل است.
+                    برای ارسال پیامکِ اعلان‌های بدون الگو، شمارهٔ فرستنده را در «خط پیامکی لیمو» ثبت
+                    کنید.
                   </p>
                 )}
               </>
@@ -164,6 +174,7 @@ function StudioForm({ initial, csrfToken }: { initial: StudioSettings; csrfToken
         const form = new FormData(e.currentTarget);
         const parsed = studioSchema.safeParse({
           revision: values.revision,
+          smsSender: form.get('smsSender') ?? '',
           defaultDuration: Number(latinDigits(String(form.get('defaultDuration')))),
           pdfTheme: form.get('pdfTheme'),
           pdfFooter: form.get('pdfFooter'),
@@ -275,6 +286,26 @@ function StudioForm({ initial, csrfToken }: { initial: StudioSettings; csrfToken
       </fieldset>
       <fieldset disabled={busy} className="card studio-box">
         <h2>
+          <Radio />
+          خط پیامکی لیمو
+        </h2>
+        <Field
+          name="smsSender"
+          label="شماره فرستنده لیمو"
+          inputMode="numeric"
+          dir="ltr"
+          autoComplete="off"
+          maxLength={20}
+          defaultValue={values.smsSender ?? ''}
+          hint="شمارهٔ خط فعال را از بخش ارسال پیامک لیمو وارد کنید. این کادر برای کلید دسترسی یا شمارهٔ شخصی نیست."
+        />
+        <p className="muted">
+          با ذخیرهٔ تنظیمات تیم، این خط برای اعلان‌های بدون الگو استفاده می‌شود. اگر کادر خالی باشد،
+          خط تنظیم‌شده روی سرور استفاده می‌شود. کد ورود به این خط نیاز ندارد.
+        </p>
+      </fieldset>
+      <fieldset disabled={busy} className="card studio-box">
+        <h2>
           <MessageSquare />
           متن اعلان‌های داخل پنل
         </h2>
@@ -289,7 +320,7 @@ function StudioForm({ initial, csrfToken }: { initial: StudioSettings; csrfToken
               key={key}
               label={title}
               name={'text' + i}
-              rows={2}
+              rows={4}
               maxLength={200}
               placeholder="متن پیش‌فرض"
               defaultValue={values.messages[key as keyof typeof messageLabels] || ''}

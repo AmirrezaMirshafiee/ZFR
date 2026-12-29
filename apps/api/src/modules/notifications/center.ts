@@ -74,11 +74,13 @@ export function centerRouter() {
             name: names.get(String(event?.userId)) || 'کاربر',
             type: event?.type || '',
             reason:
-              d.error === 'SMS_TEMPLATE_REQUIRED'
-                ? 'خط ارسال یا الگو تنظیم نشده است'
-                : d.error === 'DELIVERY_UNCONFIRMED'
-                  ? 'نتیجه ارسال نامشخص است'
-                  : 'تحویل تأیید نشد',
+              d.error === 'OPERATOR_BLOCKED'
+                ? 'مسدود شده توسط اپراتور (کد ۸)'
+                : d.error === 'SMS_TEMPLATE_REQUIRED'
+                  ? 'خط ارسال یا الگو تنظیم نشده است'
+                  : d.error === 'DELIVERY_UNCONFIRMED'
+                    ? 'نتیجه ارسال نامشخص است'
+                    : 'تحویل تأیید نشد',
           };
         }),
         total,

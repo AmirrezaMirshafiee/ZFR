@@ -114,8 +114,27 @@ export async function dispatchNext(
         return cancel();
       await delivery('processing');
       const { mobile, template, parameters } = payload;
-      await sms.send({ mobile, template, parameters, idempotencyKey: job.dedupeKey });
-      await delivery('sent');
+      const receipt = await sms.send({
+        mobile,
+        template,
+        parameters,
+        idempotencyKey: job.dedupeKey,
+      });
+      if (receipt?.providerId && sms.blockedIds) {
+        await Delivery.updateOne(
+          { dedupeKey: job.dedupeKey },
+          {
+            $set: {
+              status: 'sent',
+              attempts: job.attempts,
+              error: null,
+              providerId: receipt.providerId,
+              statusChecks: 0,
+              nextStatusAt: new Date(now.valueOf() + 60000),
+            },
+          },
+        );
+      } else await delivery('sent');
     } else if (handlers) await handlers.handle(job.event, job.payload);
     else throw new Error('UNSUPPORTED_EVENT');
     await Outbox.updateOne(

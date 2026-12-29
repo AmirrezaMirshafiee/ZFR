@@ -11,8 +11,9 @@ import * as webpush from 'web-push';
 import { Subscription } from '../src/modules/notifications/push';
 import { notify } from '../src/modules/notifications/notify';
 import { DownloadLog } from '../src/modules/files/routes';
-import { Delivery } from '../src/modules/notifications/delivery';
-import { addDays, tehranDate } from '@zfr/shared';
+import { checkSmsReports, Delivery } from '../src/modules/notifications/delivery';
+import { addDays, tehranDate, defaultPanelMessages } from '@zfr/shared';
+import { configuredSmsSender } from '../src/modules/settings/studio';
 import { PaymentModel } from '../src/modules/billing/models';
 import { scheduleReminders } from '../src/modules/billing/reminders';
 import { Version, AccessGrant, BillingPeriod, Notification } from '../src/modules/training/models';
@@ -538,6 +539,72 @@ describe('transactional outbox', () => {
     });
     await Outbox.updateMany({}, { runAt: now });
   }
+  it('records an operator block without sending the message twice', async () => {
+    const coach = await user('coach');
+    const notice = await Notification.create({
+      userId: coach._id,
+      type: 'program.published',
+      dedupeKey: 'one',
+      message: 'اعلان',
+    });
+    await queue('reported');
+    await Delivery.create({ notificationId: notice._id, dedupeKey: 'reported' });
+    let sends = 0;
+    const provider = {
+      available: true,
+      async send() {
+        sends++;
+        return { providerId: '147852' };
+      },
+      async blockedIds(ids: string[]) {
+        expect(ids).toEqual(['147852']);
+        return new Set(ids);
+      },
+    };
+    await dispatchNext(provider, now);
+    expect((await Delivery.findOne())?.status).toBe('sent');
+    await checkSmsReports(provider, now);
+    expect((await Delivery.findOne())?.status).toBe('sent');
+    const later = new Date(now.valueOf() + 120000);
+    await checkSmsReports(provider, later);
+    await checkSmsReports(provider, later);
+    expect((await Delivery.findOne())?.error).toBe('OPERATOR_BLOCKED');
+    expect(await Notification.countDocuments({ type: 'sms.failed' })).toBe(1);
+    expect(await dispatchNext(provider, later)).toBe(false);
+    expect(sends).toBe(1);
+    const agent = request.agent(app);
+    await login(agent);
+    const result = await agent.get('/api/v1/notifications/deliveries').expect(200);
+    expect(result.body.items[0].reason).toContain('مسدود');
+    expect(result.text).not.toContain('147852');
+  });
+  it('limits report polls and never turns an unknown status into a new send', async () => {
+    await Delivery.create({
+      dedupeKey: 'unknown',
+      notificationId: new mongoose.Types.ObjectId(),
+      providerId: '12',
+      nextStatusAt: now,
+      status: 'sent',
+    });
+    let checks = 0;
+    const provider = {
+      available: true,
+      async send() {
+        throw Error('must not send');
+      },
+      async blockedIds() {
+        checks++;
+        return new Set<string>();
+      },
+    };
+    for (let i = 0; i < 5; i++)
+      await checkSmsReports(provider, new Date(now.valueOf() + i * 3600000));
+    expect(checks).toBe(3);
+    const saved = await Delivery.findOne();
+    expect(saved?.status).toBe('sent');
+    expect(saved?.nextStatusAt).toBeUndefined();
+    expect(saved?.providerId).toBeUndefined();
+  });
   it('deduplicates enqueue and delivers once', async () => {
     await queue('same');
     await queue('same');
@@ -2259,6 +2326,32 @@ describe('coach reports and operations', () => {
     ).toBe(1);
     expect(log.text).not.toMatch(/gateway-internals|private-ref/);
   });
+  it('renders all five team notices and keeps dynamic version and reminder information', async () => {
+    const member = await user();
+    const keys = Object.keys(defaultPanelMessages);
+    expect(keys).toHaveLength(5);
+    await mongoose.connection.transaction(async (session) => {
+      for (const type of keys)
+        await notify(
+          session,
+          member._id,
+          type,
+          type === 'program.published' ? 'نسخه ۲ منتشر شد.' : 'امروز آخرین روز عضویت شماست.',
+          'text:' + type,
+          { name: 'مریم', mobile: member.mobile, template: 'test' },
+        );
+    });
+    const notices = await Notification.find({ userId: member._id }).lean();
+    expect(notices).toHaveLength(5);
+    for (const n of notices) {
+      expect(n.message).toContain('مریم عزیز');
+      expect(n.message).not.toMatch(/\{(message|name)\}/);
+    }
+    expect(notices.find((n) => n.type === 'program.published')?.message).toContain('نسخه ۲');
+    expect(notices.find((n) => n.type === 'membership.reminder')?.message).toContain(
+      'امروز آخرین روز',
+    );
+  });
   it('validates, normalizes and applies settings with optimistic concurrency', async () => {
     await user('coach');
     const agent = request.agent(app),
@@ -2270,6 +2363,8 @@ describe('coach reports and operations', () => {
         .set('Origin', origin)
         .set('X-ZFR-CSRF', auth.body.csrfToken)
         .send(value as object);
+    expect(initial.messages).toEqual(defaultPanelMessages);
+    await save({ ...initial, smsSender: 'not-a-line' }).expect(422);
     await save({ ...initial, defaultDuration: 25 }).expect(422);
     await save({ ...initial, logo: 'data:image/png;base64,AAAA' }).expect(422);
     await save({ ...initial, reminderDays: [1, 1] }).expect(422);
@@ -2282,11 +2377,14 @@ describe('coach reports and operations', () => {
       ...initial,
       logo: 'data:image/png;base64,' + logo.toString('base64'),
       defaultDuration: 4,
+      smsSender: '۳۰۰۰۱۲۳۴',
       reminderDays: [1],
       messages: { 'membership.reminder': '{name} عزیز، {message}' },
     }).expect(200);
     expect(saved.body.logo).toMatch(/^data:image\/webp/);
     expect(saved.body.revision).toBe(1);
+    expect(saved.body.smsSender).toBe('30001234');
+    expect(await configuredSmsSender()).toBe('30001234');
     await save(initial).expect(409);
     const { body } = await agent
       .post('/api/v1/students')

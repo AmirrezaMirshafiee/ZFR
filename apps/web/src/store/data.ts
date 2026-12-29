@@ -130,7 +130,8 @@ export const panelApi = createApi({
     }),
     smsInfo: build.query<SmsInfo, void>({
       query: () => url('/settings/sms'),
-      keepUnusedDataFor: 0,
+      providesTags: ['Studio'],
+      keepUnusedDataFor: 60,
     }),
     unread: build.query<{ count: number }, void>({
       query: () => url('/notifications/unread-count'),
