@@ -189,6 +189,7 @@ export type Program = ProgramInput & {
   currentVersionId: string | null;
 };
 export type ProgramVersion = {
+  guides?: Record<string, import('./portal').Guide>;
   id: string;
   number: number;
   snapshot: ProgramInput;

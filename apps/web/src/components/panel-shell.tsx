@@ -1,4 +1,5 @@
 'use client';
+import { NotificationSettings } from './student/notification-settings';
 import { useCommand } from '@/store/commands';
 import Link from 'next/link';
 import Image from 'next/image';
@@ -17,7 +18,6 @@ import {
   LogOut,
   Menu,
   House,
-  Archive,
   UserRound,
   ShieldCheck,
   ArrowUpLeft,
@@ -41,7 +41,7 @@ const coachLinks = [
 const studentLinks = [
   { title: 'خانه', icon: House, href: '/student' },
   { title: 'برنامه', icon: Dumbbell, href: '/student/programs' },
-  { title: 'اعلان‌ها', icon: Archive, href: '/student/notifications' },
+  { title: 'اعلان‌ها', icon: Bell, href: '/student/notifications' },
   { title: 'پرداخت', href: '/student/payments', icon: CreditCard },
   { title: 'من', icon: UserRound, href: '/student/account' },
 ];
@@ -184,7 +184,11 @@ export function PanelShell({
                 href={href}
                 key={title}
                 aria-current={pathname === href ? 'page' : undefined}
-                className={pathname === href ? 'selected' : ''}
+                className={
+                  pathname === href || (href !== '/student' && pathname.startsWith(href + '/'))
+                    ? 'selected'
+                    : ''
+                }
               >
                 <Icon size={22} />
                 {title}
@@ -220,43 +224,51 @@ function useLogout(csrfToken: string) {
 export function AccountCard({ session }: { session: AuthResponse }) {
   const { busy, logout } = useLogout(session.csrfToken);
   return (
-    <div className="account-grid">
-      <section className="card account-profile">
-        <span className="avatar avatar-large">{session.user.name.slice(0, 1)}</span>
-        <h2>{session.user.name}</h2>
-        <p dir="ltr" className="muted">
-          {session.user.mobile}
-        </p>
-        <span className="badge blue">
-          {session.user.role === 'student'
-            ? 'شاگرد'
-            : session.user.role === 'coach'
-              ? 'مربی'
-              : 'دستیار'}
-        </span>
-      </section>
-      <section className="card">
-        <span className="icon-tile">
-          <ShieldCheck />
-        </span>
-        <h2>امنیت حساب</h2>
-        <p className="muted">
-          رمز حساب خود را به‌روز نگه دارید. با تغییر رمز، نشست‌های قبلی بسته می‌شوند.
-        </p>
-        <Button asChild variant="secondary">
-          <Link href="/change-password">
-            تغییر رمز عبور
-            <ArrowUpLeft size={18} />
-          </Link>
-        </Button>
-        <div className="account-logout">
-          <p>از یک دستگاه مشترک استفاده می‌کنید؟</p>
-          <Button variant="danger" onClick={logout} loading={busy}>
-            <LogOut size={18} />
-            {busy ? 'در حال خروج…' : 'خروج از حساب'}
+    <>
+      <div className="account-grid">
+        <section className="card account-profile">
+          <span className="avatar avatar-large">{session.user.name.slice(0, 1)}</span>
+          <h2>{session.user.name}</h2>
+          <p dir="ltr" className="muted">
+            {session.user.mobile}
+          </p>
+          <span className="badge blue">
+            {session.user.role === 'student'
+              ? 'شاگرد'
+              : session.user.role === 'coach'
+                ? 'مربی'
+                : 'دستیار'}
+          </span>
+        </section>
+        <section className="card">
+          <span className="icon-tile">
+            <ShieldCheck />
+          </span>
+          <h2>امنیت حساب</h2>
+          <p className="muted">
+            رمز حساب خود را به‌روز نگه دارید. با تغییر رمز، نشست‌های قبلی بسته می‌شوند.
+          </p>
+          <Button asChild variant="secondary">
+            <Link href="/change-password">
+              تغییر رمز عبور
+              <ArrowUpLeft size={18} />
+            </Link>
           </Button>
-        </div>
-      </section>
-    </div>
+          <div className="account-logout">
+            <p>از یک دستگاه مشترک استفاده می‌کنید؟</p>
+            <Button variant="danger" onClick={logout} loading={busy}>
+              <LogOut size={18} />
+              {busy ? 'در حال خروج…' : 'خروج از حساب'}
+            </Button>
+          </div>
+        </section>
+      </div>
+      {session.user.role !== 'assistant' && (
+        <NotificationSettings
+          csrfToken={session.csrfToken}
+          student={session.user.role === 'student'}
+        />
+      )}
+    </>
   );
 }

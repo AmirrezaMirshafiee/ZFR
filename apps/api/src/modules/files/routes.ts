@@ -1,3 +1,4 @@
+import { Schema, model } from 'mongoose';
 import { AccessGrant, Version } from '../training/models.js';
 import { Router } from 'express';
 import multer from 'multer';
@@ -8,6 +9,16 @@ import { z } from 'zod';
 import { PrivateFile, User, Audit } from '../../core/models.js';
 import { AppError } from '../../core/errors.js';
 import { csrf, principal, limitIp } from '../../core/security.js';
+export const DownloadLog = model(
+  'DownloadLog',
+  new Schema({
+    actorId: { type: Schema.Types.ObjectId, required: true, index: true },
+    fileId: { type: Schema.Types.ObjectId, required: true },
+    versionId: Schema.Types.ObjectId,
+    kind: { type: String, enum: ['signed', 'content'], required: true },
+    at: { type: Date, default: Date.now },
+  }),
+);
 export interface FileStorage {
   read?(key: string): Promise<Buffer>;
   put(key: string, body: Buffer, mime: string): Promise<void>;
@@ -125,9 +136,20 @@ export function fileRouter(storage: FileStorage) {
       }
       if (!allowed) throw new AppError(404, 'NOT_FOUND', 'فایل پیدا نشد.');
     }
+    const logPdf = async (kind: 'signed' | 'content') => {
+      if (file.kind !== 'pdf') return;
+      const version = await Version.findOne({ pdfFileId: file._id }).select('_id').lean();
+      await DownloadLog.create({
+        actorId: user.id,
+        fileId: file._id,
+        versionId: version?._id,
+        kind,
+      });
+    };
     if (req.path.endsWith('/content')) {
       if (!storage.read) throw new AppError(404, 'NOT_FOUND', 'فایل پیدا نشد.');
       const body = await storage.read(file.key);
+      await logPdf('content');
       await Audit.create({ actorId: user.id, action: 'file.download', target: String(file._id) });
       res
         .set('Content-Type', file.mime)
@@ -142,6 +164,7 @@ export function fileRouter(storage: FileStorage) {
       ? `/api/v1/files/${file._id}/content`
       : await storage.signedUrl(file.key, file.mime);
     await Audit.create({ actorId: user.id, action: 'file.download', target: String(file._id) });
+    if (!storage.read) await logPdf('signed');
     res.json({ url, expiresIn: 300 });
   });
   return router;

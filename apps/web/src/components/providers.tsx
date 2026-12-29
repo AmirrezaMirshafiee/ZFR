@@ -1,4 +1,5 @@
 'use client';
+import { clearWorkout } from '@/lib/offline';
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { Provider } from 'react-redux';
 import { setupListeners } from '@reduxjs/toolkit/query';
@@ -15,6 +16,7 @@ function BrowserSettings({ store }: { store: Store }) {
     document.documentElement.dataset.theme = theme;
   }, [theme]);
   useEffect(() => {
+    if (window.location.pathname.startsWith('/login')) clearWorkout();
     const cleanup = setupListeners(store.dispatch);
     const channel =
       typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel(sessionChannel) : null;
@@ -30,6 +32,7 @@ function BrowserSettings({ store }: { store: Store }) {
         if (event.data !== tabId) reset();
       };
     const expired = () => {
+      clearWorkout();
       store.dispatch(panelApi.util.resetApiState());
       window.location.replace('/login');
     };

@@ -33,7 +33,7 @@ test('student cannot open coach panel and mobile layout does not overflow', asyn
   page,
 }, testInfo) => {
   await page.goto('/login');
-  await page.getByLabel('شماره موبایل').fill('09120000002');
+  await page.getByLabel('شماره موبایل').fill('09120000010');
   await page.getByLabel('رمز عبور', { exact: true }).fill('E2e-test-password-42');
   await page.getByRole('button', { name: 'ورود به حساب' }).click();
   await expect(page).toHaveURL(/\/student$/);

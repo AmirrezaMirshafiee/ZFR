@@ -1,3 +1,4 @@
+import { Subscription } from '../notifications/push.js';
 import { Router } from 'express';
 import mongoose from 'mongoose';
 import { z } from 'zod';
@@ -49,7 +50,10 @@ export function authRouter(config: Config, sms: SmsAdapter) {
         : null;
     if (session && req.get('X-ZFR-CSRF') !== session.csrfToken)
       throw new AppError(403, 'CSRF', 'درخواست معتبر نیست. صفحه را تازه‌سازی کنید.');
-    if (session) await Session.deleteOne({ _id: session._id });
+    if (session) {
+      await Subscription.deleteOne({ sessionId: session._id, userId: session.userId });
+      await Session.deleteOne({ _id: session._id });
+    }
     clearSessionCookie(res, config);
     res.set('Clear-Site-Data', '"cache", "storage"').status(204).end();
   });

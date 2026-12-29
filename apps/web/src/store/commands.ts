@@ -1,4 +1,5 @@
 'use client';
+import { clearWorkout } from '../lib/offline';
 import { useCallback } from 'react';
 import { api, ApiError, type RequestOptions } from '../lib/api';
 import { useAppDispatch } from './index';
@@ -21,12 +22,14 @@ export function useCommand() {
       if (
         path.startsWith('/auth/') ||
         path.startsWith('/files') ||
+        path.startsWith('/push/') ||
         path === '/settings' ||
         path === '/students' ||
         path.endsWith('/reset-password')
       ) {
         const result = await api<T>(path, options);
         if (path.startsWith('/auth/') && !path.endsWith('/request')) {
+          clearWorkout();
           dispatch(panelApi.util.resetApiState());
           notifyOtherTabs();
         } else if (changes(path).length) dispatch(panelApi.util.invalidateTags(changes(path)));

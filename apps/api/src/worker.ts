@@ -1,3 +1,4 @@
+import { createPushSender } from './modules/notifications/push.js';
 import { scheduleReminders } from './modules/billing/reminders.js';
 import { TIME_ZONE } from '@zfr/shared';
 import { Agenda } from 'agenda';
@@ -16,10 +17,11 @@ const agenda = new Agenda({
   processEvery: '10 seconds',
 });
 const sms = createSmsAdapter(config);
+const push = createPushSender(config);
 agenda.define(
   'outbox.dispatch',
   async () => {
-    await dispatchNext(sms, new Date(), trainingJobs(createStorage(config)));
+    await dispatchNext(sms, new Date(), trainingJobs(createStorage(config)), push);
   },
   { concurrency: 1, lockLifetime: 120000 },
 );

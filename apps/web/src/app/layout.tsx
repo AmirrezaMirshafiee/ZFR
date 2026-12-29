@@ -9,6 +9,7 @@ import '@daypicker/react/style.css';
 import './globals.css';
 import './controls.css';
 import './billing.css';
+import './portal.css';
 const estedad = localFont({
   src: '../../public/fonts/estedad.woff2',
   variable: '--font-estedad',

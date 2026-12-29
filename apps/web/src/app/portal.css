@@ -1,0 +1,463 @@
+.student-home,
+.workout-page,
+.student-archive,
+.exercise-guide,
+.push-settings {
+  display: grid;
+  min-width: 0;
+  gap: 16px;
+  overflow-wrap: anywhere;
+}
+.student-home .page-heading {
+  margin: 8px 0 0;
+}
+.student-home .page-heading .text-link,
+.portal-between .text-link {
+  flex-shrink: 0;
+}
+.student-home .today-workout {
+  height: auto;
+  min-height: 239px;
+  margin: 0;
+}
+.student-home .today-workout img {
+  opacity: 0.82;
+  object-position: 30% 42%;
+}
+.student-home .today-workout > div {
+  position: relative;
+  min-height: 239px;
+  gap: 16px;
+  background: linear-gradient(95deg, #0d121724, #0d1217ec 80%);
+  padding: 26px;
+}
+.today-workout > div > span,
+.recent-notices h3,
+.push-settings h2,
+.save-workout h3,
+.student-archive h2,
+.push-settings summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.today-workout > div > span {
+  font-size: 12px;
+  font-weight: 700;
+  color: #fff;
+}
+.today-workout > div > span svg {
+  color: #ff945b;
+}
+.student-home .today-workout h2 {
+  color: white;
+  font-size: clamp(22px, 4vw, 31px);
+  line-height: 1.55;
+}
+.student-home .today-workout p {
+  color: #f3f5f7;
+  max-width: 440px;
+  font-size: 13px;
+  margin-top: 3px;
+}
+.student-metrics {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+.term-ring,
+.last-payment,
+.locked-plan,
+.save-workout {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+}
+.student-metrics .card,
+.locked-plan,
+.recent-notices {
+  padding: 18px 22px;
+}
+.student-metrics .card:hover,
+.archive-entry:hover {
+  border-color: var(--accent);
+}
+.days-ring {
+  display: grid;
+  flex: none;
+  width: 84px;
+  aspect-ratio: 1;
+  place-content: center;
+  text-align: center;
+  position: relative;
+}
+.days-ring svg {
+  width: 100%;
+  height: 100%;
+  position: absolute;
+  inset: 0;
+  transform: rotate(-90deg);
+  fill: none;
+  stroke-width: 6;
+  stroke: var(--line);
+}
+.days-ring circle + circle {
+  stroke: var(--accent);
+  stroke-linecap: round;
+}
+.days-ring strong {
+  font-size: 23px;
+  line-height: 1.35;
+  font-weight: 850;
+}
+.days-ring small {
+  font-size: 10px;
+  color: var(--muted);
+}
+.student-home .muted,
+.locked-plan p,
+.save-workout .muted,
+.push-settings .muted,
+.workout-page .muted {
+  font-size: 12px;
+}
+.student-home h3,
+.locked-plan h3,
+.save-workout h3 {
+  font-size: 16px;
+}
+.student-metrics .text-link,
+.locked-plan .text-link {
+  justify-content: flex-start;
+  min-height: 32px;
+}
+.last-payment > .icon-tile,
+.locked-plan > .icon-tile {
+  color: var(--on-tint);
+  background: var(--tint);
+  flex: none;
+}
+.locked-plan {
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--line));
+  margin-bottom: 16px;
+}
+.student-home .locked-plan {
+  margin: 0;
+}
+.recent-notices > div,
+.recent-notices > a,
+.portal-between,
+.archive-entry {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.recent-notices > a {
+  font-size: 13px;
+  border-top: 1px solid var(--line);
+  padding-block: 12px;
+}
+.recent-notices > a:last-child {
+  padding-bottom: 0;
+}
+.recent-notices small {
+  color: var(--muted);
+  white-space: nowrap;
+}
+.student-archive h2 {
+  color: var(--muted);
+  font-size: 14px;
+  margin: 14px 0;
+}
+.archive-entry {
+  padding: 18px 22px;
+  gap: 10px;
+}
+.archive-entry svg,
+.exercise-step > svg {
+  color: var(--muted);
+  flex: none;
+}
+.archive-entry h3 {
+  margin: 9px 0 3px;
+}
+.archive-entry p {
+  margin-top: 8px;
+  font-size: 12px;
+  color: var(--positive);
+  font-weight: 650;
+}
+.workout-page header h1 {
+  font-size: clamp(23px, 3vw, 30px);
+  margin: 4px 0;
+}
+.workout-page header > p + p {
+  margin-top: 10px;
+}
+.workout-page .card,
+.exercise-guide,
+.workout-page header {
+  min-width: 0;
+}
+.workout-page .eyebrow {
+  font-size: 12px;
+  color: var(--muted);
+}
+.session-days {
+  display: flex;
+  gap: 8px;
+  overflow: auto;
+  scrollbar-width: thin;
+  padding-block: 12px 4px;
+  scroll-snap-type: x proximity;
+}
+.session-days button {
+  min-width: 84px;
+  flex: none;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--control);
+  display: grid;
+  place-items: center;
+  gap: 2px;
+  scroll-snap-align: start;
+  padding: 9px 12px;
+}
+.session-days strong {
+  font-size: 13px;
+}
+.session-days small {
+  font-size: 11px;
+  color: var(--muted);
+}
+.session-days button[aria-pressed='true'] {
+  background: var(--tint);
+  color: var(--on-tint);
+  border-color: var(--accent);
+}
+.session-days button[aria-pressed='true'] small {
+  color: inherit;
+}
+.session-body > .portal-between:first-child {
+  margin-bottom: 14px;
+}
+.exercise-step {
+  display: flex;
+  align-items: center;
+  text-align: right;
+  gap: 14px;
+  padding-block: 16px;
+  width: 100%;
+  border-top: 1px solid var(--line);
+}
+.exercise-step > span {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  font-size: 14px;
+  font-weight: 750;
+  border-radius: 12px;
+  background: var(--soft);
+  flex: none;
+}
+.exercise-step > div {
+  display: grid;
+  gap: 2px;
+  flex: 1;
+}
+.exercise-step small {
+  font-size: 12px;
+  color: var(--muted);
+}
+.exercise-step:hover > span,
+.exercise-step:focus-visible > span {
+  color: var(--on-tint);
+  background: var(--tint);
+}
+.exercise-guide dl {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(106px, 1fr));
+  gap: 8px;
+}
+.exercise-guide dl > div {
+  background: var(--soft);
+  border-radius: 14px;
+  padding: 12px 14px;
+}
+.exercise-guide dt {
+  font-size: 12px;
+  color: var(--muted);
+}
+.exercise-guide dd {
+  font-weight: 700;
+}
+.exercise-guide p,
+.session-note,
+.workout-block p {
+  white-space: pre-line;
+}
+.session-note {
+  padding: 12px 14px;
+  background: var(--soft);
+  border-radius: 12px;
+  margin: 12px 0 16px;
+}
+.workout-block {
+  border-top: 1px solid var(--line);
+  padding-top: 18px;
+}
+.workout-block h3 b {
+  display: inline-block;
+  background: var(--tint);
+  color: var(--on-tint);
+  border-radius: 8px;
+  padding: 3px 8px;
+  font: 800 13px/1.6 Arial;
+  margin-left: 4px;
+}
+.workout-block p {
+  font-size: 13px;
+  margin: 8px 0 14px;
+}
+.session-next {
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+  font-size: 12px;
+}
+.save-workout .button {
+  flex: none;
+}
+.save-workout h3 {
+  margin-bottom: 4px;
+}
+.push-settings {
+  margin-top: 20px;
+  gap: 10px;
+}
+.push-settings .portal-between {
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+  font-weight: 600;
+  font-size: 13px;
+}
+.push-settings button[role='switch'] {
+  min-width: 85px;
+}
+.push-settings details {
+  background: var(--control);
+  border-radius: 14px;
+  padding: 12px 16px;
+  font-size: 13px;
+  margin-top: 6px;
+}
+.push-settings summary {
+  cursor: pointer;
+  font-weight: 650;
+}
+.push-settings details p {
+  margin-top: 10px;
+  color: var(--muted);
+}
+@media (max-width: 680px) {
+  .student-metrics {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+  .student-home,
+  .workout-page,
+  .student-archive {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+  .student-home .today-workout > div {
+    background: linear-gradient(90deg, #0d12174d, #0d1217df 88%);
+    padding: 20px;
+    min-height: 223px;
+  }
+  .student-home .today-workout {
+    min-height: 223px;
+  }
+  .student-home .page-heading h1 {
+    font-size: 22px;
+  }
+  .student-home .card,
+  .locked-plan,
+  .workout-page .card,
+  .archive-entry,
+  .push-settings {
+    padding: 16px;
+    border-radius: 20px;
+  }
+  .student-home .recent-notices h3,
+  .workout-page h2 {
+    font-size: 15px;
+  }
+  .term-ring,
+  .last-payment,
+  .locked-plan,
+  .save-workout {
+    gap: 14px;
+  }
+  .save-workout {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .workout-page .portal-between {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .workout-page .button-small {
+    padding-inline: 11px;
+  }
+  .session-days button {
+    min-width: 76px;
+  }
+  .last-payment > .icon-tile {
+    margin-inline: 12px;
+  }
+  .push-settings .portal-between {
+    font-size: 12px;
+  }
+}
+
+@media (min-width: 900px) {
+  .panel-app.student-app {
+    display: flex;
+    flex-direction: row-reverse;
+    max-width: 970px;
+    padding-bottom: 24px;
+    gap: 26px;
+  }
+  .student-app .bottom-nav {
+    width: 84px;
+    position: sticky;
+    align-self: flex-start;
+    top: 24px;
+    bottom: auto;
+    left: auto;
+    transform: none;
+    flex-direction: column;
+    align-items: center;
+    gap: 10px;
+    padding: 12px 8px;
+    box-shadow: var(--shadow);
+  }
+  .student-app .bottom-nav a {
+    width: 64px;
+    gap: 5px;
+    font-weight: 600;
+    font-size: 11px;
+    padding: 10px 0;
+  }
+  .student-app .bottom-nav a:hover {
+    color: var(--on-tint);
+    background: var(--tint);
+  }
+}
+@media (max-width: 899px) {
+  .student-app :is(a, button, input, select, textarea) {
+    scroll-margin-bottom: 112px;
+  }
+}

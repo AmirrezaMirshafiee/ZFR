@@ -2,11 +2,13 @@
 import Link from 'next/link';
 
 import { tehranDate, addDays, formatPersianDate } from '@zfr/shared';
+import { Archive, ArrowLeft } from 'lucide-react';
+import { LockedProgram } from '../student/home';
 import { Button } from '../ui/button';
 import { panelApi, resource } from '@/store/data';
 import { ListControls, Pagination, useList, statusFilter, pdfFilter } from '../ui/list-controls';
 import { EmptyState } from '../ui/states';
-import { LoadState, ProgramPreview, FileLink, stateLabel } from './common';
+import { LoadState, stateLabel } from './common';
 export function Calendar() {
   const list = useList('calendar', {
     from: tehranDate(),
@@ -82,16 +84,22 @@ export function Calendar() {
 }
 export function StudentPrograms() {
   const list = useList('myPrograms');
+  const dashboard = panelApi.useDashboardQuery(undefined, { refetchOnMountOrArgChange: true });
   const r = resource(panelApi.useMyProgramsQuery(list.params, { refetchOnMountOrArgChange: true }));
   return (
     <>
       <div className="page-heading">
         <div>
-          <span className="eyebrow">مسیر قوی‌تر شدن</span>
+          <span className="eyebrow">آرشیو تمرین</span>
           <h1>برنامه‌های من</h1>
-          <p className="muted">نسخه‌هایی که دسترسی آن‌ها برای شما ثبت شده است.</p>
+          <p className="muted">
+            نسخه‌های قبلی و فایل‌های PDF حتی پس از پایان عضویت در دسترس می‌مانند.
+          </p>
         </div>
       </div>
+      {dashboard.currentData?.locked && (
+        <LockedProgram pending={dashboard.currentData.payment?.status === 'pending'} />
+      )}
       <ListControls
         list={list}
         busy={r.loading}
@@ -103,19 +111,49 @@ export function StudentPrograms() {
       {!r.data ? (
         <LoadState error={r.error} reload={r.reload} />
       ) : r.data.items.length ? (
-        <div className="program-grid">
-          {r.data.items.map((v) => (
-            <Link className="card program-card" href={`/student/programs/${v.id}`} key={v.id}>
-              <span className="badge blue">
-                نسخه {v.number} · {stateLabel(v.status)}
-              </span>
-              <h2>{v.snapshot.title}</h2>
-              <p>{v.snapshot.goal}</p>
-              <small>
-                {formatPersianDate(v.snapshot.startDate)} تا {formatPersianDate(v.snapshot.endDate)}
-              </small>
-            </Link>
-          ))}
+        <div className="student-archive">
+          {r.data.items.map((v, index, items) => {
+            const month = (stamp: string) =>
+              new Date(stamp).toLocaleDateString('fa-IR', {
+                month: 'long',
+                year: 'numeric',
+                timeZone: 'Asia/Tehran',
+              });
+            const heading = month(v.publishedAt);
+            return (
+              <div key={v.id}>
+                {list.params.sort !== 'name' &&
+                  (!index || heading !== month(items[index - 1]!.publishedAt)) && (
+                    <h2>
+                      <Archive size={16} /> {heading}
+                    </h2>
+                  )}
+                <Link className="card archive-entry" href={'/student/programs/' + v.id}>
+                  <div>
+                    <span className="badge blue">
+                      نسخه {v.number.toLocaleString('fa-IR')} ·{' '}
+                      {dashboard.currentData?.active?.id === v.id
+                        ? 'برنامه فعال'
+                        : stateLabel(v.status)}
+                    </span>
+                    <h3>{v.snapshot.title}</h3>
+                    <small className="muted">
+                      {formatPersianDate(v.snapshot.startDate)} تا{' '}
+                      {formatPersianDate(v.snapshot.endDate)}
+                    </small>
+                    <p>
+                      {v.pdfStatus === 'ready'
+                        ? 'مشاهده و دریافت PDF'
+                        : v.pdfStatus === 'queued'
+                          ? 'در حال ساخت PDF'
+                          : 'مشاهده برنامه'}
+                    </p>
+                  </div>
+                  <ArrowLeft size={20} />
+                </Link>
+              </div>
+            );
+          })}
         </div>
       ) : (
         <EmptyState title={list.filtered ? 'برنامه‌ای پیدا نشد' : 'هنوز برنامه‌ای در دسترس نیست'}>
@@ -124,31 +162,6 @@ export function StudentPrograms() {
       )}
       <Pagination list={list} data={r.data} busy={r.loading} />
     </>
-  );
-}
-export function StudentVersion({ id }: { id: string }) {
-  const r = resource(panelApi.useMyVersionQuery(id));
-  if (!r.data) return <LoadState error={r.error} reload={r.reload} />;
-  return (
-    <section className="card">
-      <div className="section-heading">
-        <span className="badge blue">
-          نسخه {r.data.number} · {r.data.coachName}
-        </span>
-        {r.data.pdfFileId ? (
-          <FileLink id={r.data.pdfFileId} label="دریافت PDF" />
-        ) : (
-          <Button variant="ghost" loading={r.loading} onClick={r.reload}>
-            {r.data.pdfStatus === 'failed' ? 'PDF فعلاً در دسترس نیست' : 'PDF در حال آماده‌سازی'} ·
-            تازه‌سازی
-          </Button>
-        )}
-      </div>
-      <ProgramPreview program={r.data.snapshot} />
-      <Link href="/student/programs" className="text-link">
-        همه برنامه‌ها
-      </Link>
-    </section>
   );
 }
 export function Notifications() {

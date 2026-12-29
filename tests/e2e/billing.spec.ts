@@ -96,6 +96,12 @@ test('payment receipt unlocks a published PDF only after coach approval', async 
     await expect(student.locator('.term-info')).toContainText('رسید در صف بررسی');
     await student.goto('/student/programs');
     await expect(student.getByText('هنوز برنامه‌ای در دسترس نیست')).toBeVisible();
+    await expect(student.getByRole('heading', { name: 'برنامه جدید قفل است' })).toBeVisible();
+    await expect(student.getByRole('link', { name: 'پیگیری رسید' })).toHaveAttribute(
+      'href',
+      '/student/payments',
+    );
+    await expect(student.getByText('برنامه آزمایشی عضویت')).toHaveCount(0);
     await page.reload();
     await page.getByRole('button', { name: 'بررسی رسید', exact: true }).click();
     await expect(d.getByAltText('تصویر رسید واریز')).toBeVisible();

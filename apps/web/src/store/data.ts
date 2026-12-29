@@ -1,6 +1,8 @@
 import { createApi, type BaseQueryFn } from '@reduxjs/toolkit/query/react';
 import { api, ApiError, type RequestOptions } from '../lib/api';
 import type {
+  StudentDashboard,
+  Preferences,
   BillingSettings,
   Membership,
   Payment,
@@ -13,6 +15,10 @@ import type {
 } from '@zfr/shared';
 
 export type QueryParams = Record<string, string | number>;
+type ArchiveItem = Pick<
+  ProgramVersion,
+  'id' | 'number' | 'publishedAt' | 'status' | 'pdfStatus'
+> & { snapshot: Pick<ProgramVersion['snapshot'], 'title' | 'startDate' | 'endDate'> };
 type Page<T> = { items: T[]; total: number; pages: number; page: number };
 type Notice = { id: string; type: string; message: string; createdAt: string };
 type SessionDay = {
@@ -47,6 +53,7 @@ export function url(path: string, params: QueryParams = {}) {
   return { path: values.size ? path + '?' + values : path };
 }
 export const tags = [
+  'Preferences',
   'Membership',
   'Payments',
   'BillingSettings',
@@ -62,6 +69,8 @@ export const tags = [
 ] as const;
 type Tag = (typeof tags)[number];
 export function changes(path: string): Tag[] {
+  if (path === '/me/notification-preferences' || path === '/push/subscriptions')
+    return ['Preferences'];
   if (path === '/settings') return ['BillingSettings', 'Membership'];
   if (path.startsWith('/payments') || path === '/me/payments' || path.endsWith('/periods'))
     return ['Payments', 'Membership', 'Notifications', 'MyPrograms'];
@@ -84,6 +93,16 @@ export const panelApi = createApi({
   refetchOnFocus: true,
   refetchOnMountOrArgChange: 30,
   endpoints: (build) => ({
+    dashboard: build.query<StudentDashboard, void>({
+      query: () => url('/me/dashboard'),
+      providesTags: ['Membership', 'Payments', 'MyPrograms', 'Notifications'],
+      keepUnusedDataFor: 0,
+    }),
+    notificationPreferences: build.query<Preferences, void>({
+      query: () => url('/me/notification-preferences'),
+      providesTags: ['Preferences'],
+      keepUnusedDataFor: 0,
+    }),
     billingSettings: build.query<BillingSettings, void>({
       query: () => url('/settings'),
       providesTags: ['BillingSettings'],
@@ -147,7 +166,7 @@ export const panelApi = createApi({
         }),
       providesTags: ['Calendar'],
     }),
-    myPrograms: build.query<Page<ProgramVersion>, QueryParams>({
+    myPrograms: build.query<Page<ArchiveItem>, QueryParams>({
       query: (p) => url('/me/programs', p),
       providesTags: ['MyPrograms'],
     }),

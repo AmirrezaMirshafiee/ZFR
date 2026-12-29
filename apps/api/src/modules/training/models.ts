@@ -1,5 +1,5 @@
 import { Schema, model } from 'mongoose';
-const opts = { timestamps: true };
+const opts = { timestamps: true } as const;
 export const ExerciseModel = model(
   'Exercise',
   new Schema(
@@ -43,6 +43,7 @@ const version = new Schema(
     studentId: { type: Schema.Types.ObjectId, required: true, index: true },
     number: { type: Number, required: true },
     snapshot: { type: Schema.Types.Mixed, required: true },
+    guides: Schema.Types.Mixed,
     studentName: String,
     coachName: String,
     publishedAt: { type: Date, default: Date.now },

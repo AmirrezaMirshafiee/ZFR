@@ -13,6 +13,19 @@ const schema = z
     S3_BUCKET: z.string().default('zfr-private'),
     S3_ACCESS_KEY: z.string().optional(),
     S3_SECRET_KEY: z.string().optional(),
+    VAPID_SUBJECT: z
+      .string()
+      .regex(/^(?:https:\/\/[^\s]+|mailto:[^@\s]+@[^\s]+)$/)
+      .or(z.literal(''))
+      .optional(),
+    VAPID_PUBLIC_KEY: z
+      .string()
+      .regex(/^(?:[A-Za-z0-9_-]{87})?$/)
+      .optional(),
+    VAPID_PRIVATE_KEY: z
+      .string()
+      .regex(/^(?:[A-Za-z0-9_-]{43})?$/)
+      .optional(),
     SMS_PROVIDER: z.enum(['gateway', 'limo']).default('gateway'),
     SMS_KEY: z.string().optional(),
     SMS_FOOTER: z.string().max(80).default('تیم ظفر'),
@@ -26,6 +39,13 @@ const schema = z
     SMS_TOKEN: z.string().optional(),
   })
   .superRefine((env, ctx) => {
+    const vapid = [env.VAPID_SUBJECT, env.VAPID_PUBLIC_KEY, env.VAPID_PRIVATE_KEY].filter(Boolean);
+    if (vapid.length && vapid.length !== 3)
+      ctx.addIssue({
+        code: 'custom',
+        path: ['VAPID_SUBJECT'],
+        message: 'Configure all three VAPID settings together',
+      });
     if (new URL(env.APP_ORIGIN).origin !== env.APP_ORIGIN)
       ctx.addIssue({
         code: 'custom',

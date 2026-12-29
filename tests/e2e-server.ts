@@ -1,5 +1,11 @@
+import { generateVAPIDKeys } from 'web-push';
 import { readFile } from 'node:fs/promises';
-import { Version } from '../apps/api/src/modules/training/models';
+import {
+  Version,
+  BillingPeriod,
+  AccessGrant,
+  Notification,
+} from '../apps/api/src/modules/training/models';
 import { PrivateFile } from '../apps/api/src/core/models';
 import { MongoMemoryReplSet } from 'mongodb-memory-server';
 import mongoose from 'mongoose';
@@ -9,7 +15,7 @@ import { connectDb } from '../apps/api/src/core/db';
 import { User } from '../apps/api/src/core/models';
 import { hashPassword } from '../apps/api/src/core/security';
 import { StudentProfile } from '../apps/api/src/modules/students/models';
-import { normalizeSearch } from '@zfr/shared';
+import { normalizeSearch, tehranDate, addDays } from '@zfr/shared';
 const replica = await MongoMemoryReplSet.create({
   binary: {
     version: '8.2.2',
@@ -19,7 +25,11 @@ const replica = await MongoMemoryReplSet.create({
   },
   replSet: { count: 1 },
 });
+const vapid = generateVAPIDKeys();
 const config = loadConfig({
+  VAPID_SUBJECT: 'https://example.test',
+  VAPID_PUBLIC_KEY: vapid.publicKey,
+  VAPID_PRIVATE_KEY: vapid.privateKey,
   NODE_ENV: 'test',
   MONGODB_URI: replica.getUri('zfr_e2e'),
   APP_ORIGIN: 'http://localhost:3001',
@@ -28,6 +38,13 @@ const config = loadConfig({
 await connectDb(config.MONGODB_URI);
 const passwordHash = await hashPassword('E2e-test-password-42');
 const users = await User.create([
+  ...['09120000008', '09120000009'].map((mobile) => ({
+    mobile,
+    name: 'آرمان رضایی',
+    passwordHash,
+    role: 'student',
+    mustChangePassword: false,
+  })),
   {
     mobile: '09120000005',
     name: 'مربی پرداخت',
@@ -54,6 +71,14 @@ const users = await User.create([
     name: 'مربی آزمایشی',
     passwordHash,
     role: 'coach',
+    mustChangePassword: false,
+  },
+  // Keep the empty home independent of the program builder's publications.
+  {
+    mobile: '09120000010',
+    name: 'شاگرد بدون برنامه',
+    passwordHash,
+    role: 'student',
     mustChangePassword: false,
   },
   {
@@ -100,7 +125,7 @@ for (const student of users.filter((u) => ['09120000006', '09120000007'].include
     size: pdf.length,
     mime: 'application/pdf',
     ownerStudentId: student._id,
-    uploadedBy: users[0]!._id,
+    uploadedBy: users.find((u) => u.role === 'coach')!._id,
   });
   await Version.create({
     assignmentId: new mongoose.Types.ObjectId(),
@@ -118,6 +143,100 @@ for (const student of users.filter((u) => ['09120000006', '09120000007'].include
       endDate: '2099-12-31',
       days: [],
     },
+  });
+}
+for (const student of users.filter((u) => ['09120000008', '09120000009'].includes(u.mobile))) {
+  const today = tehranDate(),
+    studentId = student._id,
+    exerciseId = String(new mongoose.Types.ObjectId());
+  const period = await BillingPeriod.create({
+    studentId,
+    startDate: addDays(today, -10),
+    endDate: addDays(today, 18),
+  });
+  const item = {
+    id: 'squat',
+    exerciseId,
+    nameSnapshot: 'اسکوات با هالتر',
+    sets: 4,
+    reps: '۸',
+    weight: '۴۰ کیلوگرم',
+    restSec: 90,
+    tempo: '۳-۱-۱',
+    note: 'زانو هم‌جهت با پنجه پا',
+    mediaIds: [],
+  };
+  const version = await Version.create({
+    studentId,
+    assignmentId: new mongoose.Types.ObjectId(),
+    number: 2,
+    studentName: student.name,
+    coachName: 'ارسلان ظفر',
+    guides: {
+      [exerciseId]: {
+        instructions: 'هالتر را روی شانه نگه دارید.',
+        mistakes: 'بلند شدن پاشنه',
+        videoUrl: 'https://example.test/guide',
+        equipment: 'هالتر',
+        primaryMuscle: 'پا',
+      },
+    },
+    snapshot: {
+      studentId: String(studentId),
+      title: 'قدرت و استقامت',
+      goal: 'افزایش قدرت پایین‌تنه',
+      startDate: addDays(today, -4),
+      endDate: addDays(today, 20),
+      days: [
+        {
+          id: 'one',
+          title: 'بازیابی فعال',
+          date: addDays(today, -1),
+          isRest: true,
+          note: '',
+          items: [],
+          blocks: [],
+        },
+        {
+          id: 'two',
+          title: 'پایین‌تنه و هوازی',
+          date: today,
+          isRest: false,
+          note: 'قبل از شروع، ۵ دقیقه گرم کنید.',
+          items: [item],
+          blocks: [
+            {
+              format: 'amrap',
+              title: 'تمرین ترکیبی',
+              durationSec: 720,
+              id: 'block',
+              items: [
+                {
+                  ...item,
+                  id: 'burpee',
+                  exerciseId: null,
+                  nameSnapshot: 'برپی',
+                  sets: 1,
+                  reps: '۱۰',
+                  weight: '',
+                  tempo: '',
+                  restSec: 0,
+                  note: '',
+                },
+              ],
+              note: '',
+            },
+          ],
+        },
+      ],
+    },
+  });
+  await AccessGrant.create({ studentId, versionId: version._id, billingPeriodId: period._id });
+  await Notification.create({
+    userId: studentId,
+    type: 'program.published',
+    dedupeKey: 'portal:' + studentId,
+    message: 'نسخه دوم برنامه تمرینی شما منتشر شد.',
   });
 }
 const server = createApp(config, {

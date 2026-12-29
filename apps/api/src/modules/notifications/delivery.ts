@@ -21,11 +21,15 @@ export const Delivery = model(
   ),
 );
 export async function stillEligible(
-  payload: { userId?: string; mobile: string; periodId?: string; reminderDate?: string },
+  payload: { userId?: string; mobile?: string; periodId?: string; reminderDate?: string },
   now: Date,
 ) {
   if (!payload.userId) return true;
-  const user = await User.exists({ _id: payload.userId, status: 'active', mobile: payload.mobile });
+  const user = await User.exists({
+    _id: payload.userId,
+    status: 'active',
+    ...(payload.mobile ? { mobile: payload.mobile } : {}),
+  });
   if (!user) return false;
   if (!payload.periodId) return true;
   if (payload.reminderDate !== tehranDate(now)) return false;

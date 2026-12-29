@@ -1,3 +1,5 @@
+import { Preference, Subscription } from '../modules/notifications/push.js';
+import { DownloadLog } from '../modules/files/routes.js';
 import { Delivery } from '../modules/notifications/delivery.js';
 import { Settings, PaymentModel } from '../modules/billing/models.js';
 import {
@@ -21,6 +23,9 @@ export async function connectDb(uri: string) {
   }
   await Promise.all(
     [
+      Preference,
+      Subscription,
+      DownloadLog,
       Settings,
       PaymentModel,
       Delivery,

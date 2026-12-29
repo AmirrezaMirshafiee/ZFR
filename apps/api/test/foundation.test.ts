@@ -1,3 +1,7 @@
+import * as webpush from 'web-push';
+import { Subscription } from '../src/modules/notifications/push';
+import { notify } from '../src/modules/notifications/notify';
+import { DownloadLog } from '../src/modules/files/routes';
 import { Delivery } from '../src/modules/notifications/delivery';
 import { addDays, tehranDate } from '@zfr/shared';
 import { PaymentModel } from '../src/modules/billing/models';
@@ -1140,6 +1144,123 @@ describe('training phase 4', () => {
     await BillingPeriod.updateOne({ _id: period._id }, { status: 'expired' });
     expect((await studentAgent.get(`/api/v1/me/versions/${two.version.id}`)).status).toBe(200);
   });
+  it('keeps the previous PDF after expiry and hides all new content, guides and identifiers', async () => {
+    const f = await fixture(),
+      me = request.agent(app),
+      other = request.agent(app),
+      today = tehranDate();
+    await login(me, f.student.mobile);
+    await user('student', { mobile: '09123456770' });
+    await login(other, '09123456770');
+    expect((await f.agent.get('/api/v1/me/dashboard')).status).toBe(403);
+    const previous = await BillingPeriod.create({
+      studentId: f.student._id,
+      startDate: addDays(today, -21),
+      endDate: today,
+      kind: 'free',
+    });
+    const edit = await f.patch('/programs/' + f.program.id, {
+      ...f.body,
+      revision: 0,
+      startDate: today,
+      endDate: addDays(today, 30),
+      days: [{ ...f.body.days[0], date: today }],
+    });
+    const v1 = await publish(f, edit.body.revision);
+    await generateVersionPdf(v1.version.id, storage, async () => Buffer.from('%PDF-1.7 old'));
+    const file = (await Version.findById(v1.version.id))!.pdfFileId;
+    const home = (await me.get('/api/v1/me/dashboard')).body;
+    expect(home.membership).toMatchObject({
+      status: 'expiring',
+      kind: 'free',
+      remaining: 1,
+      total: 22,
+    });
+    expect(home.active).toMatchObject({ id: v1.version.id, day: { count: 1, title: 'روز اول' } });
+    expect(home.offlineUntil).toBeGreaterThan(Date.now());
+    expect(
+      (await me.get('/api/v1/me/versions/' + v1.version.id)).body.guides[f.exercise.id]
+        .primaryMuscle,
+    ).toBe('پا');
+    expect((await other.get('/api/v1/me/dashboard')).body).toMatchObject({
+      active: null,
+      locked: false,
+      notices: [],
+    });
+    await BillingPeriod.updateOne(
+      { _id: previous._id },
+      { endDate: addDays(today, -1), status: 'expired' },
+    );
+    const changed = await f.patch('/programs/' + f.program.id, {
+      ...f.body,
+      revision: v1.program.revision,
+      title: 'عنوان خصوصی',
+      startDate: today,
+      endDate: addDays(today, 31),
+      days: [{ ...f.body.days[0], date: today }],
+    });
+    const v2 = await publish(f, changed.body.revision);
+    await generateVersionPdf(v2.version.id, storage, async () => Buffer.from('%PDF-1.7 new'));
+    const newFile = (await Version.findById(v2.version.id))!.pdfFileId;
+    const locked = await me.get('/api/v1/me/dashboard');
+    expect(locked.body).toMatchObject({
+      membership: { status: 'expired', remaining: 0 },
+      active: null,
+      locked: true,
+      offlineUntil: 0,
+    });
+    expect(locked.text).not.toContain('عنوان خصوصی');
+    expect(locked.text).not.toContain(v2.version.id);
+    expect(
+      (await me.get('/api/v1/me/programs')).body.items.map((v: { id: string }) => v.id),
+    ).toEqual([v1.version.id]);
+    expect((await me.get('/api/v1/me/versions/' + v2.version.id)).status).toBe(404);
+    expect((await me.get('/api/v1/files/' + newFile + '/url')).status).toBe(404);
+    expect((await other.get('/api/v1/files/' + file + '/url')).status).toBe(404);
+    expect((await me.get('/api/v1/files/' + file + '/url')).status).toBe(200);
+    expect(
+      await DownloadLog.countDocuments({ actorId: f.student._id, fileId: file, kind: 'signed' }),
+    ).toBe(1);
+    expect(await DownloadLog.countDocuments()).toBe(1);
+  });
+  it('selects a dated rest day ahead of newer undated workouts without exposing workouts in list responses', async () => {
+    const f = await fixture(),
+      me = request.agent(app),
+      today = tehranDate();
+    await login(me, f.student.mobile);
+    const studentId = f.student._id;
+    const period = await BillingPeriod.create({
+      studentId,
+      startDate: addDays(today, -1),
+      endDate: addDays(today, 5),
+    });
+    const create = async (scheduled: boolean) => {
+      const v = await Version.create({
+        studentId,
+        assignmentId: new mongoose.Types.ObjectId(),
+        number: 1,
+        snapshot: {
+          ...f.body,
+          startDate: today,
+          endDate: addDays(today, 5),
+          days: scheduled
+            ? [{ id: 'rest', date: today, title: 'استراحت', isRest: true, items: [], blocks: [] }]
+            : [{ ...f.body.days[0], date: null }],
+        },
+      });
+      await AccessGrant.create({ versionId: v._id, studentId, billingPeriodId: period._id });
+      return String(v._id);
+    };
+    const rest = await create(true);
+    await create(false);
+    expect((await me.get('/api/v1/me/dashboard')).body).toMatchObject({
+      membership: { status: 'active' },
+      active: { id: rest, day: { count: 0, isRest: true } },
+    });
+    const result = await me.get('/api/v1/me/programs');
+    expect(result.body.total).toBe(2);
+    expect(result.body.items[0].snapshot.days).toBeUndefined();
+  });
   it('rejects stale edits and double publication without duplicate outbox events', async () => {
     const f = await fixture();
     const ready = await f.post(`/programs/${f.program.id}/ready`, { revision: 0 });
@@ -1246,8 +1367,16 @@ describe('training phase 4', () => {
     expect(content.headers['content-type']).toContain('application/pdf');
     expect(content.headers['content-disposition']).toContain('.pdf');
     expect(content.headers['cache-control']).toBe('no-store');
+    expect(
+      await DownloadLog.countDocuments({
+        kind: 'content',
+        actorId: f.student._id,
+        versionId: version._id,
+      }),
+    ).toBe(1);
     await AccessGrant.deleteMany({ studentId: f.student._id });
     expect((await a.get(url)).status).toBe(404);
+    expect(await DownloadLog.countDocuments()).toBe(1);
   });
   it('runs PDF jobs outside SMS hours and never retries uncertain Limo delivery', async () => {
     const now = new Date('2030-01-01T22:00:00Z');
@@ -1656,6 +1785,171 @@ describe('phase 5 payments and membership', () => {
       await Outbox.updateMany({}, { $set: { runAt: new Date(0) } });
       await dispatchNext(sms, now);
       expect(sent).toHaveLength(0);
+      expect((await Delivery.findOne())?.status).toBe('cancelled');
+    },
+  );
+});
+
+describe('student notification preferences and device lifecycle', () => {
+  const keys = webpush.generateVAPIDKeys();
+  const payload = {
+    endpoint: 'https://fcm.googleapis.com/fcm/send/zfr-test-only',
+    keys: { auth: 'a'.repeat(22), p256dh: keys.publicKey },
+  };
+  const now = () => new Date(tehranDate() + 'T09:00:00Z');
+  async function setup() {
+    const u = await user();
+    const local = createApp(
+      loadConfig({
+        NODE_ENV: 'test',
+        MONGODB_URI: replica.getUri('zfr_test'),
+        VAPID_SUBJECT: 'https://example.test',
+        VAPID_PUBLIC_KEY: keys.publicKey,
+        VAPID_PRIVATE_KEY: keys.privateKey,
+      }),
+      { sms, storage },
+    );
+    const agent = request.agent(local),
+      auth = await login(agent);
+    const send = (path: string, data: object, verb: 'put' | 'delete' | 'post' = 'post') =>
+      agent[verb]('/api/v1' + path)
+        .set('Origin', origin)
+        .set('X-ZFR-CSRF', auth.body.csrfToken)
+        .send(data);
+    const queue = async (key: string) => {
+      await mongoose.connection.transaction(async (session) => {
+        await notify(session, u._id, 'payment.approved', 'مبلغ محرمانه', key, {
+          name: 'نام محرمانه',
+          mobile: u.mobile,
+          template: 'payment-approved',
+        });
+      });
+      await Outbox.updateMany({}, { $set: { runAt: new Date(0) } });
+    };
+    return { agent, queue, send };
+  }
+  it('checks device consent and provider URLs and keeps in-panel alerts when SMS is off', async () => {
+    const { agent, queue, send } = await setup();
+    expect((await agent.get('/api/v1/me/notification-preferences')).body).toMatchObject({
+      push: false,
+      sms: true,
+      subscribed: false,
+      publicKey: keys.publicKey,
+    });
+    expect(
+      (await agent.post('/api/v1/push/subscriptions').set('Origin', origin).send(payload)).status,
+    ).toBe(403);
+    expect(
+      (
+        await send('/push/subscriptions', {
+          ...payload,
+          endpoint: 'https://unknown.example.test/device',
+        })
+      ).status,
+    ).toBe(422);
+    expect(
+      (await send('/me/notification-preferences', { push: 'yes', sms: false }, 'put')).status,
+    ).toBe(422);
+    expect((await send('/push/subscriptions', payload)).status).toBe(201);
+    expect((await send('/push/subscriptions', payload)).status).toBe(201);
+    expect(await Subscription.countDocuments()).toBe(1);
+    await send('/me/notification-preferences', { sms: false, push: true }, 'put');
+    await queue('once');
+    await queue('once');
+    expect(await Notification.countDocuments()).toBe(1);
+    expect(await Delivery.countDocuments()).toBe(1);
+    const received: string[] = [];
+    const sender = async (_: unknown, data: string) => {
+      received.push(data);
+    };
+    expect(await dispatchNext(sms, new Date(tehranDate() + 'T01:00:00Z'), undefined, sender)).toBe(
+      false,
+    );
+    await dispatchNext(sms, now(), undefined, sender);
+    expect(received).toHaveLength(1);
+    expect(Object.keys(JSON.parse(received[0]!))).toEqual(['tag']);
+    expect((await Delivery.findOne())?.status).toBe('sent');
+    expect(sent).toHaveLength(0);
+    await queue('opt-out');
+    await send('/me/notification-preferences', { sms: false, push: false }, 'put');
+    await dispatchNext(sms, now(), undefined, sender);
+    expect(received).toHaveLength(1);
+    expect(await Delivery.countDocuments({ status: 'cancelled' })).toBe(1);
+    expect((await send('/push/subscriptions', {}, 'delete')).status).toBe(204);
+    expect(await Subscription.countDocuments()).toBe(0);
+  });
+  it('removes just this device on logout and cancels already queued push and muted SMS', async () => {
+    const { queue, send } = await setup();
+    await send('/push/subscriptions', payload);
+    await queue('logout');
+    await send('/me/notification-preferences', { push: true, sms: false }, 'put');
+    expect((await send('/auth/logout', {})).status).toBe(204);
+    expect(await Subscription.countDocuments()).toBe(0);
+    let count = 0;
+    for (let i = 0; i < 2; i++)
+      await dispatchNext(sms, now(), undefined, async () => {
+        count++;
+      });
+    expect(count).toBe(0);
+    expect(sent).toHaveLength(0);
+    expect(await Delivery.countDocuments({ status: 'cancelled' })).toBe(2);
+  });
+  it('cancels the queued push reminder when the student renews before delivery', async () => {
+    const { send } = await setup();
+    await send('/push/subscriptions', payload);
+    await send('/me/notification-preferences', { push: true, sms: false }, 'put');
+    const studentId = (await User.findOne({ role: 'student' }))!._id;
+    const day = tehranDate(now());
+    await BillingPeriod.create({ studentId, startDate: addDays(day, -28), endDate: day });
+    await scheduleReminders(now());
+    await scheduleReminders(now());
+    expect(await Delivery.countDocuments({ channel: 'push' })).toBe(1);
+    await BillingPeriod.create({
+      studentId,
+      startDate: addDays(day, 1),
+      endDate: addDays(day, 30),
+    });
+    await Outbox.updateMany({}, { $set: { runAt: new Date(0) } });
+    let count = 0;
+    await dispatchNext(sms, now(), undefined, async () => {
+      count++;
+    });
+    expect(count).toBe(0);
+    expect((await Delivery.findOne())?.status).toBe('cancelled');
+  });
+  it('backs off transient push failures and stops at three attempts', async () => {
+    const { queue, send } = await setup();
+    await send('/push/subscriptions', payload);
+    await send('/me/notification-preferences', { push: true, sms: false }, 'put');
+    await queue('retry');
+    let count = 0;
+    const tick = (minutes: number) =>
+      dispatchNext(sms, new Date(now().valueOf() + minutes * 60000), undefined, async () => {
+        count++;
+        throw new Error('test delivery failed');
+      });
+    expect(await tick(0)).toBe(true);
+    expect(await tick(0)).toBe(false);
+    expect(await tick(1)).toBe(true);
+    expect(await tick(2)).toBe(false);
+    expect(await tick(3)).toBe(true);
+    expect(await tick(10)).toBe(false);
+    expect(count).toBe(3);
+    expect(await Delivery.countDocuments({ channel: 'push', attempts: 3, status: 'failed' })).toBe(
+      1,
+    );
+  });
+  it.each([404, 410])(
+    'deletes an expired push endpoint on %s and does not retry',
+    async (statusCode) => {
+      const { queue, send } = await setup();
+      await send('/push/subscriptions', payload);
+      await send('/me/notification-preferences', { push: true, sms: false }, 'put');
+      await queue('expired');
+      await dispatchNext(sms, now(), undefined, async () => {
+        throw { statusCode };
+      });
+      expect(await Subscription.countDocuments()).toBe(0);
       expect((await Delivery.findOne())?.status).toBe('cancelled');
     },
   );

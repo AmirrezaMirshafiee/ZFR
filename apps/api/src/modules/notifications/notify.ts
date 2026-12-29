@@ -1,3 +1,4 @@
+import { Preference, Subscription } from './push.js';
 import type { ClientSession, Types } from 'mongoose';
 import { Notification } from '../training/models.js';
 import { Delivery } from './delivery.js';
@@ -22,7 +23,33 @@ export async function notify(
     { $setOnInsert: { userId, type, message, versionId } },
     { session, upsert: true },
   );
-  if (!result.upsertedId || !sms) return;
+  if (!result.upsertedId) return;
+  const prefs = await Preference.findOne({ userId }).session(session);
+  const reminder = sms?.periodId ? { periodId: sms.periodId, reminderDate: sms.reminderDate } : {};
+  if (prefs?.push) {
+    const devices = await Subscription.find({ userId, expiresAt: { $gt: new Date() } })
+      .select('_id')
+      .session(session);
+    for (const device of devices) {
+      const pushKey = 'push:' + key + ':' + device._id;
+      await Delivery.create(
+        [{ notificationId: result.upsertedId, dedupeKey: pushKey, channel: 'push' }],
+        { session },
+      );
+      await enqueue(
+        'push.notification',
+        {
+          userId: String(userId),
+          notificationId: String(result.upsertedId),
+          deviceId: String(device._id),
+          ...reminder,
+        },
+        pushKey,
+        session,
+      );
+    }
+  }
+  if (!sms || prefs?.sms === false) return;
   const dedupeKey = 'sms:' + key;
   await Delivery.create([{ notificationId: result.upsertedId, dedupeKey }], { session });
   await enqueue(
@@ -33,7 +60,7 @@ export async function notify(
       parameters: { name: sms.name },
       userId: String(userId),
       // Mixed BSON payloads serialize undefined values as null. Only reminders have these keys.
-      ...(sms.periodId ? { periodId: sms.periodId, reminderDate: sms.reminderDate } : {}),
+      ...reminder,
     },
     dedupeKey,
     session,

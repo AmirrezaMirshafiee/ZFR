@@ -1,46 +1,101 @@
 <!doctype html>
 <html lang="fa" dir="rtl">
-  <meta charset="utf-8" /><meta
-    name="viewport"
-    content="width=device-width, initial-scale=1"
-  /><title>اتصال برقرار نیست | تیم ظفر</title
-  ><style>
-    body {
-      margin: 0;
-      min-height: 100vh;
-      display: grid;
-      place-items: center;
-      background: #0d1217;
-      color: #fff;
-      font:
-        16px/2 Tahoma,
-        sans-serif;
-      text-align: center;
-    }
-    main {
-      padding: 24px;
-      max-width: 420px;
-    }
-    b {
-      color: #ff7e39;
-      font: 900 48px Arial;
-    }
-    a {
-      display: inline-block;
-      background: #ff7e39;
-      color: #0d1217;
-      padding: 10px 24px;
-      border-radius: 14px;
-      text-decoration: none;
-    }
-    p {
-      color: #b4b7c0;
-    }
-  </style>
-  <main>
-    <b>تیم ظفر</b>
-    <h1>یک توقف کوتاه</h1>
-    <p>برای مشاهده حساب و برنامه‌ها، اتصال اینترنت را بررسی کنید و دوباره وارد شوید.</p>
-    <a href="/">تلاش دوباره</a>
-  </main>
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex,nofollow" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; font-src 'self'; base-uri 'none'; form-action 'none'"
+    />
+    <title>تمرین آفلاین | تیم ظفر</title>
+    <style>
+      @font-face {
+        font-family: Estedad;
+        src: url('/fonts/estedad.woff2') format('woff2');
+        font-display: swap;
+      }
+      body {
+        margin: 0;
+        background: #10151b;
+        color: #f2f5f9;
+        font:
+          15px/1.95 Estedad,
+          Tahoma,
+          sans-serif;
+      }
+      main {
+        max-width: 620px;
+        margin: 6vh auto;
+        padding: 24px;
+        overflow-wrap: anywhere;
+      }
+      header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        color: #ff934f;
+      }
+      b {
+        font: 900 24px Arial;
+      }
+      h1 {
+        font-size: 26px;
+        margin: 24px 0 0;
+      }
+      details {
+        border: 1px solid #354050;
+        border-radius: 20px;
+        margin: 14px 0;
+        padding: 16px;
+        background: #1b222b;
+      }
+      p {
+        color: #c3ccd4;
+        margin: 8px 0;
+      }
+      summary {
+        cursor: pointer;
+        font-weight: 700;
+      }
+      ol {
+        padding-right: 22px;
+      }
+      li {
+        margin: 10px 0;
+      }
+      button,
+      a {
+        display: inline-block;
+        font: inherit;
+        border: 0;
+        border-radius: 14px;
+        background: #ff8640;
+        color: #10151b;
+        padding: 10px 18px;
+        font-weight: 700;
+        text-decoration: none;
+        margin: 8px 0;
+        cursor: pointer;
+      }
+      button {
+        background: #283440;
+        color: white;
+      }
+      [hidden] {
+        display: none;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <header><strong>تیم ظفر · آفلاین</strong><b dir="ltr">ZFR</b></header>
+      <h1>یک توقف کوتاه</h1>
+      <p id="info">اتصال اینترنت را بررسی کنید و دوباره تلاش کنید.</p>
+      <div id="sessions"></div>
+      <a href="/student">تلاش دوباره</a>
+      <button id="remove" hidden>حذف نسخه آفلاین</button>
+    </main>
+    <script src="/offline-workout.js"></script>
+  </body>
 </html>

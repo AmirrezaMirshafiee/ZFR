@@ -1,3 +1,4 @@
+import { dashboard } from './dashboard.js';
 import { lockStudent } from '../billing/service.js';
 import { listQuery, byName, order, search, pageResult, literalSearch } from '../../core/list.js';
 import { Router } from 'express';
@@ -224,6 +225,19 @@ export function trainingRouter() {
           return;
         }
         const number = (await Version.countDocuments({ assignmentId: a._id }).session(session)) + 1;
+        // Save coaching instructions with the version. Later edits must not change its guide.
+        const sources = await ExerciseModel.find({
+          _id: {
+            $in: body.days
+              .flatMap(trainingItems)
+              .map((item) => item.exerciseId)
+              .filter(Boolean),
+          },
+        })
+          .select('instructions mistakes videoUrl equipment primaryMuscle')
+          .session(session)
+          .lean();
+        const guides = Object.fromEntries(sources.map(({ _id, ...guide }) => [String(_id), guide]));
         const [v] = await Version.create(
           [
             {
@@ -231,6 +245,7 @@ export function trainingRouter() {
               studentId: a.studentId,
               number,
               snapshot: body,
+              guides,
               studentName: student.name,
               coachName: principal(req).user.name,
             },
@@ -403,6 +418,10 @@ export function trainingRouter() {
 export function studentTrainingRouter() {
   const r = Router();
   r.use(requireRole('student'));
+  r.get('/dashboard', async (req, res) => {
+    const { user, sessionId } = principal(req);
+    res.json(await dashboard(user.id, sessionId));
+  });
   r.get('/programs', async (req, res) => {
     const grants = await AccessGrant.find({ studentId: principal(req).user.id });
     const q = versionQuery.parse(req.query);
@@ -413,6 +432,9 @@ export function studentTrainingRouter() {
     };
     const [versions, total] = await Promise.all([
       Version.find(filter)
+        .select(
+          'number snapshot.title snapshot.startDate snapshot.endDate status pdfStatus publishedAt',
+        )
         .sort(order(q.sort, 'snapshot.title', 'publishedAt'))
         .skip((q.page - 1) * 30)
         .limit(30),

@@ -1,3 +1,4 @@
+import { Preference, sendPush, type PushSender } from '../../modules/notifications/push.js';
 import { Delivery, stillEligible } from '../../modules/notifications/delivery.js';
 import type { ClientSession } from 'mongoose';
 import { z } from 'zod';
@@ -28,7 +29,12 @@ export type JobHandlers = {
   handle(event: string, payload: unknown): Promise<void>;
   failed(event: string, payload: unknown, dedupeKey?: string): Promise<void>;
 };
-export async function dispatchNext(sms: SmsAdapter, now = new Date(), handlers?: JobHandlers) {
+export async function dispatchNext(
+  sms: SmsAdapter,
+  now = new Date(),
+  handlers?: JobHandlers,
+  push?: PushSender,
+) {
   const hour = Number(
     new Intl.DateTimeFormat('en-GB', {
       timeZone: TIME_ZONE,
@@ -36,13 +42,14 @@ export async function dispatchNext(sms: SmsAdapter, now = new Date(), handlers?:
       hourCycle: 'h23',
     }).format(now),
   );
-  const smsHours = hour >= 9 && hour < 21;
-  const eligible = smsHours
+  const hours = hour >= 9 && hour < 21;
+  const channels = ['sms.notification', 'push.notification'];
+  const eligible = hours
     ? handlers
       ? {}
-      : { event: 'sms.notification' }
-    : { event: { $ne: 'sms.notification' } };
-  if (!smsHours && !handlers) return false;
+      : { event: { $in: push ? channels : ['sms.notification'] } }
+    : { event: { $nin: channels } };
+  if (!hours && !handlers) return false;
   // Limo has no documented idempotency key. Do not retry an uncertain SMS delivery.
   const abandoned = await Outbox.find({
     status: 'processing',
@@ -78,23 +85,33 @@ export async function dispatchNext(sms: SmsAdapter, now = new Date(), handlers?:
   );
   if (!job) return false;
   const delivery = async (status: string, error?: string) => {
-    if (job.event === 'sms.notification')
+    if (channels.includes(job.event))
       await Delivery.updateOne(
         { dedupeKey: job.dedupeKey },
         { $set: { status, attempts: job.attempts, error: error ?? null } },
       );
   };
+  const cancel = async () => {
+    await delivery('cancelled');
+    await Outbox.updateOne(
+      { _id: job._id, attempts: job.attempts, status: 'processing' },
+      { $set: { status: 'cancelled' }, $unset: { lockedUntil: 1 } },
+    );
+    return true;
+  };
   try {
-    if (job.event === 'sms.notification') {
+    if (job.event === 'push.notification') {
+      if (!push) throw new Error('PUSH_DISABLED');
+      await delivery('processing');
+      if (!(await sendPush(job.payload, now, push))) return cancel();
+      await delivery('sent');
+    } else if (job.event === 'sms.notification') {
       const payload = smsPayload.parse(job.payload);
-      if (!(await stillEligible(payload, now))) {
-        await delivery('cancelled');
-        await Outbox.updateOne(
-          { _id: job._id },
-          { $set: { status: 'cancelled' }, $unset: { lockedUntil: 1 } },
-        );
-        return true;
-      }
+      if (
+        !(await stillEligible(payload, now)) ||
+        (payload.userId && (await Preference.exists({ userId: payload.userId, sms: false })))
+      )
+        return cancel();
       await delivery('processing');
       const { mobile, template, parameters } = payload;
       await sms.send({ mobile, template, parameters, idempotencyKey: job.dedupeKey });
