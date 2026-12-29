@@ -85,7 +85,7 @@ function TermRing({ term }: { term: StudentDashboard['membership'] }) {
 }
 export function StudentHome({ name }: { name: string }) {
   const r = resource(panelApi.useDashboardQuery(undefined, { refetchOnMountOrArgChange: true }));
-  if (!r.data) return <LoadState error={r.error} reload={r.reload} />;
+  if (!r.data) return <LoadState shape="dashboard" error={r.error} reload={r.reload} />;
   const { membership: term, payment, active, notices, locked } = r.data;
   const day = active?.day;
   const pending = payment?.status === 'pending';

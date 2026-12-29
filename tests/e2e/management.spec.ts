@@ -20,6 +20,14 @@ test('coach reports reconcile, download and update unread messages across tabs',
       fullPage: true,
     });
   }
+  let release!: () => void;
+  const waiting = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route('**/api/v1/reports/dashboard', async (route) => {
+    await waiting;
+    await route.continue();
+  });
   await page.goto('/login');
   await page.getByLabel('شماره موبایل').fill(mode === 'desktop' ? '09120000011' : '09120000012');
   await page.getByLabel('رمز عبور', { exact: true }).fill('E2e-test-password-42');
@@ -27,6 +35,12 @@ test('coach reports reconcile, download and update unread messages across tabs',
     (r) => r.url().endsWith('/notifications/stream') && r.status() === 200,
   );
   await page.getByRole('button', { name: 'ورود به حساب' }).click();
+  try {
+    await expect(page.locator('.zfr-loader.loading-dashboard')).toBeVisible();
+    await check('loading');
+  } finally {
+    release();
+  }
   await expect(page.getByRole('heading', { name: 'مرکز هشدار' })).toBeVisible();
   expect((await connected).headers()['content-type']).toContain('text/event-stream');
   const monthly = await page.locator('.revenue-panel > strong').innerText();
@@ -57,6 +71,7 @@ test('coach reports reconcile, download and update unread messages across tabs',
     .click();
   await expect(page.locator('.report-total strong')).toHaveText(monthly);
   await page.goto('/coach/settings');
+  await expect(page.getByRole('heading', { name: 'وضعیت سرویس‌ها' })).toBeVisible();
   await page.getByRole('button', { name: 'استعلام وضعیت لیمو' }).click();
   await expect(page.getByText('اتصال لیمو روی این محیط تنظیم نشده است.')).toBeVisible();
   await page.getByRole('button', { name: 'ویرایش اطلاعات پرداخت' }).click();

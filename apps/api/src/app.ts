@@ -1,3 +1,4 @@
+import { operations, reportFailure } from './core/operations.js';
 import { centerRouter } from './modules/notifications/center.js';
 import { reportsRouter } from './modules/reports/routes.js';
 import { studioRouter } from './modules/settings/studio.js';
@@ -37,6 +38,12 @@ export function createApp(
   const app = express();
   app.disable('x-powered-by');
   app.use(helmet());
+  app.use((_req, res, next) => {
+    res.once('finish', () => {
+      if (res.statusCode === 500) void reportFailure('api').catch(() => undefined);
+    });
+    next();
+  });
   app.use(
     pinoHttp({
       level: config.NODE_ENV === 'test' ? 'silent' : 'info',
@@ -64,6 +71,9 @@ export function createApp(
   app.use(cookieParser());
   app.use('/api/v1/auth', authRouter(config, overrides.sms ?? createSmsAdapter(config)));
   app.use('/api/v1', authenticate, passwordChanged);
+  app.get('/api/v1/settings/operations', requireRole('coach'), async (_req, res) => {
+    res.json(await operations(config));
+  });
   app.use('/api/v1', pushRouter(config));
   app.use('/api/v1/reports', reportsRouter());
   app.use('/api/v1/settings', studioRouter(config));

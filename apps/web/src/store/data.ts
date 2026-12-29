@@ -1,6 +1,7 @@
 import { createApi, type BaseQueryFn } from '@reduxjs/toolkit/query/react';
 import { api, ApiError, type RequestOptions } from '../lib/api';
 import type {
+  Operations,
   Dashboard,
   ReportKind,
   ReportPage,
@@ -115,6 +116,11 @@ export const panelApi = createApi({
     report: build.query<ReportPage, { kind: ReportKind; params: QueryParams }>({
       query: ({ kind, params }) => url('/reports/' + kind, params),
       providesTags: ['Students', 'Payments', 'Programs', 'Versions'],
+      keepUnusedDataFor: 0,
+    }),
+    operations: build.query<Operations, void>({
+      query: () => url('/settings/operations'),
+      providesTags: ['Notifications'],
       keepUnusedDataFor: 0,
     }),
     studio: build.query<StudioSettings, void>({

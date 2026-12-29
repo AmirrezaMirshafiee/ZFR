@@ -23,6 +23,7 @@ import {
 } from '@zfr/shared';
 import { panelApi, resource } from '@/store/data';
 import { FileLink, LoadState } from '../training/common';
+import { Skeleton } from '../ui/states';
 import { Button } from '../ui/button';
 import { Dialog } from '../ui/dialog';
 import { SaveOffline } from './save-offline';
@@ -303,6 +304,7 @@ export function StudentVersion({ id }: { id: string }) {
         {p.goal && <p>{p.goal}</p>}
       </header>
       <Sessions key={id} version={v} today={dashboard.currentData?.today ?? tehranDate()} />
+      {dashboard.isLoading && <Skeleton shape="detail" />}
       {dashboard.currentData?.active?.id === id && !!p.days.length && <SaveOffline version={v} />}
     </div>
   );

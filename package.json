@@ -19,6 +19,8 @@
     "test:e2e": "playwright test",
     "audit:site": "node scripts/audit-site.mjs",
     "seed": "npm run seed -w @zfr/api",
+    "backup": "node --env-file-if-exists=.env --import tsx scripts/recovery.ts create",
+    "restore:check": "node --env-file-if-exists=.env --import tsx scripts/recovery.ts check",
     "worker": "npm run worker -w @zfr/api",
     "pdf:sample": "node scripts/pdf-sample.mjs",
     "format": "prettier --write apps packages scripts tests *.ts *.mjs *.json .github/workflows/ci.yml compose.yaml README.md"

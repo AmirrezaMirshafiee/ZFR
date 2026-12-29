@@ -11,13 +11,63 @@ export function EmptyState({ title, children }: { title: string; children: React
     </div>
   );
 }
-export function Skeleton() {
+export type LoadingShape = 'list' | 'dashboard' | 'form' | 'image' | 'detail';
+export function Skeleton({ shape = 'list' }: { shape?: LoadingShape }) {
+  const row = (
+    <div className="loading-entry">
+      <i />
+      <div>
+        <i />
+        <i />
+      </div>
+      <i />
+    </div>
+  );
   return (
-    <div className="skeleton-group" role="status" aria-label="در حال بارگذاری">
-      <div className="skeleton" />
-      <div className="skeleton" />
-      <div className="skeleton" />
+    <div
+      className={'zfr-loader loading-' + shape}
+      role="status"
+      aria-busy="true"
+      aria-label="در حال بارگذاری"
+    >
+      {shape === 'dashboard' && (
+        <div className="loading-metrics">
+          {[0, 1, 2, 3].map((key) => (
+            <div key={key}>
+              <i />
+              <i />
+            </div>
+          ))}
+        </div>
+      )}
+      {shape === 'form' ? (
+        <div className="loading-fields">
+          <i />
+          <i />
+          <i />
+        </div>
+      ) : shape === 'image' || shape === 'detail' ? (
+        <i />
+      ) : (
+        <>
+          {row}
+          {row}
+          {row}
+        </>
+      )}
       <span className="sr-only">در حال بارگذاری…</span>
+    </div>
+  );
+}
+export function PanelLoading() {
+  return (
+    <div className="panel-loading">
+      <span className="route-progress" aria-hidden="true" />
+      <div className="loading-sign">
+        <Dumbbell aria-hidden="true" />
+        در حال آماده‌سازی صفحه…
+      </div>
+      <Skeleton shape="dashboard" />
     </div>
   );
 }

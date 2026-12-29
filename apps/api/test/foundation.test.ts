@@ -1,3 +1,10 @@
+import { randomBytes } from 'node:crypto';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { makeBackup, restoreBackup } from '../src/core/backup';
+import { reportFailure, recordOtp } from '../src/core/operations';
+import { PDFDocument } from 'pdf-lib';
 import ExcelJS from 'exceljs';
 import { Assignment } from '../src/modules/training/models';
 import * as webpush from 'web-push';
@@ -445,6 +452,64 @@ describe('private files', () => {
     expect(response.body.mime).toBe('image/webp');
     expect(objects.size).toBe(1);
     expect((await sharp([...objects.values()][0]!).metadata()).exif).toBeUndefined();
+  });
+  it('rebuilds receipts from visible pixels only, rejecting damaged documents and nonreceipt PDFs', async () => {
+    await user();
+    const agent = request.agent(app),
+      auth = await login(agent);
+    const send = (buf: Buffer, kind = 'receipt') =>
+      agent
+        .post('/api/v1/files')
+        .set('Origin', origin)
+        .set('X-ZFR-CSRF', auth.body.csrfToken)
+        .field('kind', kind)
+        .attach('file', buf, 'receipt.pdf');
+    const pdf = await PDFDocument.create();
+    pdf.setTitle('private-source-metadata');
+    pdf.addPage().drawText('Receipt test');
+    pdf.addPage().drawText('Page two');
+    const source = Buffer.from(await pdf.save());
+    await send(source, 'avatar').expect(422);
+    await send(source.subarray(0, 200)).expect(422);
+    await send(Buffer.from('%PDF-1.6\n%%EOF')).expect(422);
+    while (pdf.getPageCount() < 11) pdf.addPage();
+    await send(Buffer.from(await pdf.save())).expect(422);
+    expect(objects.size).toBe(0);
+    const result = await send(source).expect(201);
+    expect(result.body.mime).toBe('application/pdf');
+    const saved = [...objects.values()][0]!;
+    expect(saved.equals(source)).toBe(false);
+    const output = await PDFDocument.load(saved);
+    expect(output.getPageCount()).toBe(2);
+    expect(output.getTitle()).toBeUndefined();
+  });
+  it('validates owner fields, rejects unsupported forms and preserves coach avatar uploads', async () => {
+    await user('coach');
+    const student = await user('student', { mobile: '09123456000' }),
+      agent = request.agent(app),
+      auth = await login(agent);
+    const send = () =>
+      agent.post('/api/v1/files').set('Origin', origin).set('X-ZFR-CSRF', auth.body.csrfToken);
+    const png = await sharp({ create: { width: 12, height: 10, channels: 3, background: 'black' } })
+      .png()
+      .toBuffer();
+    await send().send({ kind: 'avatar' }).expect(415);
+    await send()
+      .field('kind', 'media')
+      .field('other', 'invalid')
+      .attach('file', png, 'x.png')
+      .expect(422);
+    await send()
+      .field('kind', 'media')
+      .attach('file', png, 'a.png')
+      .attach('file', png, 'b.png')
+      .expect(422);
+    await send()
+      .field('kind', 'avatar')
+      .field('ownerStudentId', String(student._id))
+      .attach('file', png, 'profile.png')
+      .expect(201);
+    expect(await PrivateFile.countDocuments()).toBe(1);
   });
   it('rejects files larger than 5MB', async () => {
     await user();
@@ -1438,6 +1503,26 @@ describe('training phase 4', () => {
 });
 
 describe('provider-managed OTP', () => {
+  it('only tells a verified phone owner about missing enrollment and consumes the challenge', async () => {
+    const agent = request.agent(app),
+      mobile = '09123456781';
+    const submit = (path: string, body: object) =>
+      agent
+        .post('/api/v1/auth/otp/' + path)
+        .set('Origin', origin)
+        .send({ mobile, ...body });
+    await submit('request', { purpose: 'login' }).expect(202);
+    const code = sent[0]!.parameters.code;
+    await submit('verify', { purpose: 'login', code: '00000' }).expect(422);
+    await submit('verify', { code, newPassword: 'not-an-account-4356' }).expect(422);
+    const result = await submit('verify', { purpose: 'login', code }).expect(403);
+    expect(result.body.error.code).toBe('NOT_ENROLLED');
+    expect(result.headers['set-cookie']).toBeUndefined();
+    await submit('verify', { purpose: 'login', code }).expect(422);
+    expect(await User.countDocuments()).toBe(0);
+    expect(await Session.countDocuments()).toBe(0);
+    expect(await Otp.countDocuments()).toBe(0);
+  });
   it('supports login, binds purpose, consumes the local challenge and blocks replay', async () => {
     await user();
     let checks = 0;
@@ -2221,5 +2306,213 @@ describe('coach reports and operations', () => {
     await scheduleReminders(new Date(Date.now() + 2 * 86400000));
     expect((await Notification.findOne())?.message).toContain('شاگرد جدید عزیز،');
     expect((await agent.get('/api/v1/settings/sms')).body.connected).toBe(false);
+  });
+});
+
+describe('phase 8 recovery and monitoring', () => {
+  it('restores a private file and account without live sessions and verifies integrity before use', async () => {
+    const folder = await mkdtemp(join(tmpdir(), 'zfr-backup-test-'));
+    try {
+      const source = await user(),
+        agent = request.agent(app);
+      await login(agent);
+      const bytes = await sharp({
+        create: { width: 50, height: 50, channels: 3, background: 'orange' },
+      })
+        .webp()
+        .toBuffer();
+      const key = 'avatar/test-file.webp';
+      objects.set(key, bytes);
+      await PrivateFile.create({
+        key,
+        mime: 'image/webp',
+        size: bytes.length,
+        kind: 'avatar',
+        ownerStudentId: source._id,
+        uploadedBy: source._id,
+      });
+      const config = loadConfig({
+        MONGODB_URI: replica.getUri('zfr_test'),
+        NODE_ENV: 'test',
+        BACKUP_DIR: folder,
+        BACKUP_KEY: randomBytes(32).toString('base64'),
+      });
+      const copy = await makeBackup(config, {
+        ...storage,
+        async read(k) {
+          return objects.get(k)!;
+        },
+      });
+      expect(copy.files).toBe(1);
+      const asset = join(folder, copy.id, 'asset-0');
+      const file = await readFile(asset);
+      expect(file.equals(bytes)).toBe(false);
+      const db = mongoose.connection.getClient().db('zfr_restore_test');
+      const restored = new Map<string, Buffer>();
+      const sink = {
+        ...storage,
+        async put(k: string, b: Buffer) {
+          restored.set(k, b);
+        },
+      };
+      await writeFile(asset, file.subarray(0, file.length - 3));
+      await expect(restoreBackup(config, copy.id, db, sink)).rejects.toThrow();
+      expect(await db.listCollections().toArray()).toHaveLength(0);
+      await writeFile(asset, file);
+      expect(await restoreBackup(config, copy.id, db, sink)).toEqual(copy);
+      expect(restored.get(key)?.equals(bytes)).toBe(true);
+      expect(await db.collection(User.collection.name).countDocuments({ _id: source._id })).toBe(1);
+      expect(await db.collection(Session.collection.name).countDocuments()).toBe(0);
+      await expect(restoreBackup(config, copy.id, db, sink)).rejects.toThrow(
+        'RESTORE_REQUIRES_EMPTY_DATABASE',
+      );
+    } finally {
+      await rm(folder, { recursive: true, force: true });
+    }
+  });
+  it('restricts operational metrics, omits mobile numbers and deduplicates error alerts', async () => {
+    await user('coach');
+    const student = await user('student', { mobile: '09123456000' });
+    const a = request.agent(app),
+      b = request.agent(app);
+    await login(a);
+    await login(b, student.mobile);
+    await recordOtp(true);
+    await recordOtp(false);
+    await reportFailure('backup');
+    await reportFailure('backup');
+    expect(await Notification.countDocuments({ type: 'system.failed' })).toBe(1);
+    const response = await a.get('/api/v1/settings/operations').expect(200);
+    expect(response.body).toMatchObject({ smsAccepted: 1, smsFailed: 1, workerActive: false });
+    expect(response.text).not.toContain(student.mobile);
+    await b.get('/api/v1/settings/operations').expect(403);
+    await request(app).get('/api/v1/settings/operations').expect(401);
+  });
+  it('enforces panel roles on all management and self-service routes before reading or writing', async () => {
+    const coach = await user('coach');
+    const student = await user('student', { mobile: '09123456000' });
+    const manager = request.agent(app),
+      learner = request.agent(app);
+    const managerAuth = await login(manager, coach.mobile);
+    const learnerAuth = await login(learner, student.mobile);
+    const adminRoutes = {
+      get: [
+        'settings',
+        'settings/studio',
+        'settings/operations',
+        'settings/sms',
+        'payments',
+        'students',
+        'students/:id',
+        'students/:id/notes',
+        'students/:id/membership',
+        'programs',
+        'programs/:id',
+        'programs/:id/versions',
+        'templates',
+        'calendar',
+        'exercises',
+        'reports/dashboard',
+        'reports/export',
+        'reports/students',
+        'notifications/deliveries',
+        'coach/overview',
+      ],
+      put: ['settings', 'settings/studio'],
+      patch: ['students/:id', 'programs/:id', 'exercises/:id'],
+      post: [
+        'students',
+        'students/:id/notes',
+        'students/:id/activate',
+        'students/:id/deactivate',
+        'students/:id/reset-password',
+        'students/:id/archive',
+        'students/:id/periods',
+        'payments/manual',
+        'payments/:id/approve',
+        'payments/:id/partial',
+        'payments/:id/reject',
+        'programs',
+        'programs/:id/ready',
+        'programs/:id/publish',
+        'programs/:id/copy',
+        'templates',
+        'templates/:id/apply',
+        'exercises',
+        'exercises/:id/archive',
+        'versions/:id/pdf/retry',
+      ],
+    };
+    const studentRoutes = {
+      get: [
+        'me/dashboard',
+        'me/programs',
+        'me/versions/:id',
+        'me/membership',
+        'me/payments',
+        'me/profile',
+        'me/overview',
+      ],
+      patch: ['me/profile'],
+      post: ['me/payments'],
+      put: [],
+    };
+    for (const [routes, agent, auth] of [
+      [adminRoutes, learner, learnerAuth],
+      [studentRoutes, manager, managerAuth],
+    ] as const) {
+      for (const verb of ['get', 'put', 'patch', 'post'] as const) {
+        for (const path of routes[verb]) {
+          const endpoint = '/api/v1/' + path.replace(':id', String(student._id));
+          const response = await agent[verb](endpoint)
+            .set('Origin', origin)
+            .set('X-ZFR-CSRF', auth.body.csrfToken);
+          expect(response.status, verb + ' ' + path).toBe(403);
+          expect(response.body.error.code).toBe('FORBIDDEN');
+          await request(app)[verb](endpoint).set('Origin', origin).expect(401);
+        }
+      }
+    }
+  });
+  it('serves a small concurrent read workload with isolated fixtures', async () => {
+    await user('coach');
+    const session = await login(request.agent(app));
+    const cookie = session.headers['set-cookie']![0]!.split(';')[0]!;
+    await StudentProfile.insertMany(
+      Array.from({ length: 100 }, (_, i) => ({
+        userId: new mongoose.Types.ObjectId(),
+        name: 'شاگرد ' + i,
+        searchName: 'شاگرد ' + i,
+        type: 'online',
+      })),
+    );
+    const paths = [
+      'reports/dashboard',
+      'reports/students',
+      'students',
+      'notifications/unread-count',
+      'settings/operations',
+    ];
+    const times: number[] = [];
+    for (let round = 0; round < 10; round++)
+      await Promise.all(
+        paths.map(async (path) => {
+          const start = performance.now();
+          const result = await request(app)
+            .get('/api/v1/' + path)
+            .set('Cookie', cookie)
+            .expect(200);
+          if (path === 'reports/dashboard') expect(result.body.counts.total).toBe(100);
+          times.push(performance.now() - start);
+        }),
+      );
+    times.sort((a, b) => a - b);
+    console.info(
+      'Local read sample, 100 profiles, concurrency 5, requests',
+      times.length,
+      'p95 ms',
+      Math.round(times[47]!),
+    );
+    expect(times).toHaveLength(50);
   });
 });

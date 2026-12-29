@@ -27,7 +27,7 @@ export function NotificationSettings({
   const [busy, setBusy] = useState('');
   const command = useCommand();
   const prefs = r.data;
-  if (!prefs) return <LoadState error={r.error} reload={r.reload} />;
+  if (!prefs) return <LoadState shape="form" error={r.error} reload={r.reload} />;
   async function change(action: 'sms' | 'device' | 'push') {
     if (!prefs || busy) return;
     setBusy(action);

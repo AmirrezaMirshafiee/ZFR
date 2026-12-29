@@ -1,3 +1,4 @@
+import { recordOtp } from '../../core/operations.js';
 import { Subscription } from '../notifications/push.js';
 import { Router } from 'express';
 import mongoose from 'mongoose';
@@ -100,19 +101,24 @@ export function authRouter(config: Config, sms: SmsAdapter) {
       throw new AppError(
         503,
         'SMS_UNAVAILABLE',
-        'بازیابی پیامکی هنوز فعال نیست. برای بازنشانی رمز با مربی تماس بگیرید.',
+        purpose === 'login'
+          ? 'ورود پیامکی هنوز فعال نیست. با رمز عبور وارد شوید.'
+          : 'بازیابی پیامکی هنوز فعال نیست. برای بازنشانی رمز با مربی تماس بگیرید.',
       );
+    await consumeLimit('otp-delivery', 100, 3600000);
     const code = String(randomInt(10000, 100000)),
       codeHash = await hashPassword(code);
     // Both known and unknown numbers receive the same public response.
     const user = await User.findOne({ mobile, status: 'active', archivedAt: null });
-    if (user) {
+    // Reveal enrollment only to the verified owner. A login challenge with no
+    // account is never eligible for a reset or for creating a session.
+    if (user || purpose === 'login') {
       const requestId = randomUUID();
       await Otp.findOneAndUpdate(
         { mobile },
         {
-          userId: user._id,
-          authVersion: user.authVersion,
+          userId: user?._id ?? null,
+          authVersion: user?.authVersion ?? -1,
           codeHash,
           purpose,
           provider: sms.requestCode ? 'limo' : 'local',
@@ -127,17 +133,28 @@ export function authRouter(config: Config, sms: SmsAdapter) {
         else
           await sms.send({
             mobile,
-            template: 'password-reset',
+            template: purpose === 'login' ? 'login' : 'password-reset',
             parameters: { code },
             idempotencyKey: requestId,
           });
+        await recordOtp(true);
       } catch {
+        await recordOtp(false);
         await Otp.deleteOne({ mobile, codeHash });
         req.log.warn({ event: 'otp.delivery-failed' }, 'SMS delivery failed');
+        if (purpose === 'login')
+          throw new AppError(
+            503,
+            'SMS_UNAVAILABLE',
+            'ارسال کد ورود انجام نشد. کمی بعد دوباره تلاش کنید.',
+          );
       }
     }
     res.status(202).json({
-      message: 'اگر حساب فعالی با این شماره وجود داشته باشد، کد ارسال می‌شود.',
+      message:
+        purpose === 'login'
+          ? 'کد ورود ارسال شد.'
+          : 'اگر حساب فعالی با این شماره وجود داشته باشد، کد ارسال می‌شود.',
       expiresIn: 120,
     });
   });
@@ -170,6 +187,22 @@ export function authRouter(config: Config, sms: SmsAdapter) {
       throw new AppError(503, 'SMS_UNAVAILABLE', 'سرویس تأیید پیامک در دسترس نیست.');
     }
     if (!otp || !valid) throw new AppError(422, 'INVALID_OTP', 'کد نادرست یا منقضی شده است.');
+    if (!otp.userId) {
+      const consumed = await Otp.deleteOne({
+        _id: otp._id,
+        codeHash: otp.codeHash,
+        purpose: 'login',
+        userId: null,
+        expiresAt: { $gt: new Date() },
+      });
+      if (!login || !consumed.deletedCount)
+        throw new AppError(422, 'INVALID_OTP', 'کد نادرست یا منقضی شده است.');
+      throw new AppError(
+        403,
+        'NOT_ENROLLED',
+        'شما با این شماره ثبت نشده‌اید یا حسابتان فعال نیست. برای ثبت‌نام یا فعال‌سازی با مربی تماس بگیرید.',
+      );
+    }
     const passwordHash = 'newPassword' in body ? await hashPassword(body.newPassword) : undefined;
     let loggedIn: InstanceType<typeof User> | null = null;
     await mongoose.connection.transaction(async (session) => {

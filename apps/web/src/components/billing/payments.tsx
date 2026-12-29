@@ -27,6 +27,7 @@ import { Button } from '../ui/button';
 import { Dialog } from '../ui/dialog';
 import { Pagination, useList, ListControls } from '../ui/list-controls';
 import { EmptyState } from '../ui/states';
+import { Skeleton } from '../ui/states';
 import { FileLink, LoadState } from '../training/common';
 import { MembershipStatus } from './membership';
 import { ManualForm, SettingsForm, ReceiptForm, ReviewForm } from './forms';
@@ -119,6 +120,7 @@ function Renewal({ info, onReceipt }: { info: Membership; onReceipt: () => void 
   );
 }
 function ReceiptImage({ id }: { id: string }) {
+  const [loaded, setLoaded] = useState(false);
   const [url, setUrl] = useState(''),
     [failed, setFailed] = useState(false);
   useEffect(() => {
@@ -132,13 +134,20 @@ function ReceiptImage({ id }: { id: string }) {
       });
     return () => controller.abort();
   }, [id]);
-  if (failed) return <p className="muted">پیش‌نمایش در دسترس نیست. فایل اصلی را دریافت کنید.</p>;
-  if (!url) return <p role="status">دریافت تصویر رسید…</p>;
+  if (failed) return <p className="muted">پیش‌نمایش در دسترس نیست. فایل رسید را دریافت کنید.</p>;
+  if (!url) return <Skeleton shape="image" />;
   // Private URLs must stay out of Next's shared image optimizer.
   return (
     <a className="bill-image" href={url} target="_blank" rel="noopener noreferrer">
+      {!loaded && <Skeleton shape="image" />}
       {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img src={url} alt="تصویر رسید واریز" onError={() => setFailed(true)} />
+      <img
+        hidden={!loaded}
+        onLoad={() => setLoaded(true)}
+        src={url}
+        alt="تصویر رسید واریز"
+        onError={() => setFailed(true)}
+      />
     </a>
   );
 }
@@ -189,7 +198,9 @@ function Details({ p }: { p: Payment }) {
       {p.reason && <p className="bill-hint">{p.reason}</p>}
       {p.receiptFileId && (
         <div className="bill-attachment">
-          {p.receiptMime?.startsWith('image/') && <ReceiptImage id={p.receiptFileId} />}
+          {p.receiptMime?.startsWith('image/') && (
+            <ReceiptImage key={p.receiptFileId} id={p.receiptFileId} />
+          )}
           <FileLink id={p.receiptFileId} label="دریافت فایل رسید" />
         </div>
       )}
@@ -263,7 +274,7 @@ export function Payments({ self, csrfToken }: { self: boolean; csrfToken: string
             onReceipt={() => open({ kind: 'submit', info: membership.data! })}
           />
         ) : (
-          <LoadState error={membership.error} reload={membership.reload} />
+          <LoadState shape="form" error={membership.error} reload={membership.reload} />
         )
       ) : settings.data ? (
         (!settings.data.card || settings.data.defaultFee === null) && (
@@ -281,7 +292,7 @@ export function Payments({ self, csrfToken }: { self: boolean; csrfToken: string
           </div>
         )
       ) : (
-        <LoadState error={settings.error} reload={settings.reload} />
+        <LoadState shape="form" error={settings.error} reload={settings.reload} />
       )}
       {self &&
         last &&

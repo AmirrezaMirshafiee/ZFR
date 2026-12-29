@@ -118,3 +118,14 @@ export type SmsInfo = {
   sender: boolean;
   configured: string[];
 };
+
+export type Operations = {
+  workerActive: boolean;
+  queued: number;
+  failed: number;
+  backupEnabled: boolean;
+  lastBackup: string | null;
+  smsAccepted: number;
+  smsFailed: number;
+  lastDispatch: string | null;
+};

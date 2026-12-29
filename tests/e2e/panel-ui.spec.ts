@@ -94,6 +94,11 @@ test('theme works without public JavaScript and survives hydration, refresh and 
   await expect(dialog).toHaveCount(0);
   for (const path of ['/coach/calendar', '/coach/notifications']) {
     await page.goto(path);
+    if (path.endsWith('/notifications')) {
+      await expect(page.getByText(/پیام خوانده‌نشده/)).toBeVisible();
+      await page.reload();
+      await expect(page.getByText(/پیام خوانده‌نشده/)).toBeVisible();
+    }
     await expect(page.getByRole('search')).toBeVisible();
     await expect(page.getByRole('button', { name: 'اعمال فیلتر' })).toBeEnabled();
     await fit();

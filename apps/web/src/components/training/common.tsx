@@ -8,7 +8,7 @@ import { JalaliDateField } from '../ui/jalali-date-field';
 import { Field, SelectField } from '../ui/field';
 
 import { Button } from '../ui/button';
-import { Skeleton } from '../ui/states';
+import { Skeleton, type LoadingShape } from '../ui/states';
 export const messageOf = (e: unknown) =>
   e instanceof Error ? e.message : 'انجام نشد؛ دوباره تلاش کنید.';
 export const stateLabel = (s: string) =>
@@ -24,10 +24,12 @@ export function useSearchTerm(value: string) {
   return term;
 }
 export function LoadState({
+  shape,
   error,
   reload,
   children,
 }: {
+  shape?: LoadingShape;
   error: string;
   reload: () => void;
   children?: ReactNode;
@@ -38,7 +40,7 @@ export function LoadState({
       <Button onClick={reload}>تلاش دوباره</Button>
     </div>
   ) : (
-    children || <Skeleton />
+    children || <Skeleton shape={shape} />
   );
 }
 export function DateInput({
@@ -110,7 +112,7 @@ export function StudentPicker({
             </option>
           ))}
       </SelectField>
-      {!data && <LoadState error={error} reload={reload} />}
+      {!data && <LoadState shape="detail" error={error} reload={reload} />}
     </div>
   );
 }

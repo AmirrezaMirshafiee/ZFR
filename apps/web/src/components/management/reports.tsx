@@ -67,6 +67,7 @@ export function Reports({
       a.href = href;
       a.download = 'zfr-' + kind + '.xlsx';
       a.click();
+      toast.success('فایل اکسل آماده شد.');
       setTimeout(() => URL.revokeObjectURL(href), 30000);
     } catch {
       toast.error('دانلود اکسل انجام نشد. دوباره تلاش کنید.');

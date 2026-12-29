@@ -218,11 +218,11 @@ function ExerciseEditor({
           <input
             type="file"
             accept="image/png,image/jpeg,image/webp"
-            disabled={uploading || media.length >= 5}
+            disabled={busy || uploading || media.length >= 5}
             onChange={async (e) => {
               const file = e.target.files?.[0];
               e.target.value = '';
-              if (!file) return;
+              if (!file || busy || uploading || media.length >= 5) return;
               if (!file.size || !['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) {
                 setError('تصویر JPG، PNG یا WebP معتبر انتخاب کنید.');
                 return;
@@ -244,6 +244,7 @@ function ExerciseEditor({
                   body,
                 });
                 setMedia((m) => [...m, result.id]);
+                toast.success('تصویر حرکت بارگذاری شد.');
               } catch (e) {
                 setError(messageOf(e));
               } finally {
@@ -260,7 +261,7 @@ function ExerciseEditor({
         )}
         <div className="form-actions">
           {uploading && <span role="status">در حال بارگذاری تصویر…</span>}
-          <Button type="submit" variant="accent" loading={busy}>
+          <Button type="submit" variant="accent" loading={busy} disabled={uploading}>
             ذخیره حرکت
           </Button>
           {value && (

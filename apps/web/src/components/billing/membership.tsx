@@ -28,7 +28,7 @@ export function MembershipStatus({ info }: { info: Membership }) {
 }
 export function MembershipSummary({ studentId }: { studentId: string }) {
   const r = resource(panelApi.useMembershipQuery(studentId));
-  if (!r.data) return <LoadState error={r.error} reload={r.reload} />;
+  if (!r.data) return <LoadState shape="form" error={r.error} reload={r.reload} />;
   return (
     <section className="card term-summary">
       <MembershipStatus info={r.data} />

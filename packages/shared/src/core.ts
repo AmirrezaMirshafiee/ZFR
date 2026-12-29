@@ -55,17 +55,23 @@ export function tomanToRial(toman: number): number {
     throw new RangeError('Invalid toman amount');
   return toman * 10;
 }
+const tomanFormatter = new Intl.NumberFormat('fa-IR', { maximumFractionDigits: 1 });
+const persianFormatter = new Intl.DateTimeFormat('fa-IR', {
+  timeZone: TIME_ZONE,
+  dateStyle: 'long',
+});
+const tehranFormatter = new Intl.DateTimeFormat('en-CA', {
+  timeZone: TIME_ZONE,
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+});
 export function formatToman(rial: number): string {
   if (!Number.isSafeInteger(rial) || rial < 0) throw new RangeError('Invalid rial amount');
-  return `${new Intl.NumberFormat('fa-IR', { maximumFractionDigits: 1 }).format(rial / 10)} تومان`;
+  return `${tomanFormatter.format(rial / 10)} تومان`;
 }
 export function tehranDate(instant = new Date()): string {
-  return new Intl.DateTimeFormat('en-CA', {
-    timeZone: TIME_ZONE,
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-  }).format(instant);
+  return tehranFormatter.format(instant);
 }
 function parseDate(date: string): Date {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new RangeError('Invalid date');
@@ -81,9 +87,7 @@ export function addDays(date: string, days: number) {
   return parsed.toISOString().slice(0, 10);
 }
 export function formatPersianDate(date: string) {
-  return new Intl.DateTimeFormat('fa-IR', { timeZone: TIME_ZONE, dateStyle: 'long' }).format(
-    parseDate(date),
-  );
+  return persianFormatter.format(parseDate(date));
 }
 export function addJalaliMonths(date: string, months: number): string {
   if (!Number.isInteger(months)) throw new RangeError('Invalid month count');

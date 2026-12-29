@@ -1,4 +1,5 @@
 'use client';
+import { toast } from 'sonner';
 import { useCommand } from '@/store/commands';
 import { ValidatedForm } from './ui/form';
 import Link from 'next/link';
@@ -364,6 +365,7 @@ export function OtpLoginForm() {
         try {
           if (!step) {
             await api('/auth/otp/request', { method: 'POST', body: { mobile, purpose: 'login' } });
+            toast.success('کد ورود ارسال شد.', { id: 'otp-send' });
             setStep(true);
           } else {
             const s = await api<AuthResponse>('/auth/otp/verify', {
@@ -374,6 +376,11 @@ export function OtpLoginForm() {
             router.refresh();
           }
         } catch (e) {
+          const missing = e instanceof ApiError && e.code === 'NOT_ENROLLED';
+          if (missing) setStep(false);
+          toast.error(missing ? 'با این شماره ثبت نشده‌اید یا حسابتان فعال نیست.' : messageOf(e), {
+            id: 'otp-send',
+          });
           setError(messageOf(e));
         } finally {
           setBusy(false);
@@ -383,9 +390,7 @@ export function OtpLoginForm() {
       <fieldset disabled={busy || !ready}>
         {step ? (
           <>
-            <p className="muted">
-              اگر حساب فعالی با این شماره دارید، کد ارسال می‌شود. اعتبار کد ۲ دقیقه است.
-            </p>
+            <p className="muted">کد پیامکی را وارد کنید. این کد تا ۲ دقیقه اعتبار دارد.</p>
             <Field
               label="کد پیامکی"
               name="code"
@@ -396,7 +401,15 @@ export function OtpLoginForm() {
               minLength={4}
               maxLength={8}
             />
-            <Button type="button" variant="ghost" onClick={() => setStep(false)}>
+            <Button
+              type="button"
+              variant="ghost"
+              onClick={() => {
+                setStep(false);
+                setError('');
+                toast.dismiss('otp-send');
+              }}
+            >
               ویرایش شماره یا دریافت دوباره
             </Button>
           </>
@@ -408,7 +421,13 @@ export function OtpLoginForm() {
             type="tel"
             dir="ltr"
             value={mobile}
-            onChange={(e) => setMobile(e.target.value)}
+            onChange={(e) => {
+              setMobile(e.target.value);
+              if (error) {
+                setError('');
+                toast.dismiss('otp-send');
+              }
+            }}
           />
         )}
         <ErrorMessage message={error} />

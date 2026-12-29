@@ -11,7 +11,7 @@ import { LockedProgram } from '../student/home';
 import { Button } from '../ui/button';
 import { panelApi, resource } from '@/store/data';
 import { ListControls, Pagination, useList, statusFilter, pdfFilter } from '../ui/list-controls';
-import { EmptyState } from '../ui/states';
+import { EmptyState, Skeleton } from '../ui/states';
 import { LoadState, stateLabel } from './common';
 export function Calendar() {
   const list = useList('calendar', {
@@ -101,6 +101,7 @@ export function StudentPrograms() {
           </p>
         </div>
       </div>
+      {dashboard.isLoading && <Skeleton shape="detail" />}
       {dashboard.currentData?.locked && (
         <LockedProgram pending={dashboard.currentData.payment?.status === 'pending'} />
       )}
@@ -185,6 +186,7 @@ export function Notifications({
         method: 'POST',
         csrfToken,
       });
+      if (id === 'all') toast.success('همه اعلان‌ها خوانده شدند.');
     } catch (e) {
       toast.error(e instanceof Error ? e.message : 'درخواست انجام نشد.');
     } finally {
@@ -199,7 +201,13 @@ export function Notifications({
         <div>
           <h1>اعلان‌ها</h1>
           <p className="muted">
-            {(unread.data?.count ?? 0).toLocaleString('fa-IR')} پیام خوانده‌نشده
+            {unread.isLoading ? (
+              <span className="shimmer" style={{ width: 110, height: 14 }} />
+            ) : unread.data ? (
+              unread.data.count.toLocaleString('fa-IR') + ' پیام خوانده‌نشده'
+            ) : (
+              'شمارنده در دسترس نیست'
+            )}
           </p>
         </div>
         <div className="manage-tools">

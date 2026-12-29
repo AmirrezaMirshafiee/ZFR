@@ -150,7 +150,7 @@ function DepositFields({ fee, manual = false }: { fee: number; manual?: boolean 
 }
 export function SettingsForm(props: FormProps) {
   const result = resource(panelApi.useBillingSettingsQuery());
-  if (!result.data) return <LoadState error={result.error} reload={result.reload} />;
+  if (!result.data) return <LoadState shape="form" error={result.error} reload={result.reload} />;
   return <SettingsEditor {...props} initial={result.data} />;
 }
 function SettingsEditor({ initial, ...props }: FormProps & { initial: BillingSettings }) {
@@ -276,6 +276,7 @@ export function ReceiptForm({ info, ...props }: FormProps & { info: Membership }
         <input
           type="file"
           className="sr-only"
+          disabled={props.busy}
           aria-label="انتخاب فایل رسید"
           required
           accept="image/jpeg,image/png,image/webp,application/pdf"
@@ -304,7 +305,9 @@ export function ReceiptForm({ info, ...props }: FormProps & { info: Membership }
             {fileError}
           </span>
         ) : (
-          <small className="muted">تصویر JPG، PNG، WebP یا PDF تا ۵ مگابایت</small>
+          <small className="muted">
+            تصویر JPG، PNG، WebP یا PDF بدون رمز تا ۱۰ صفحه و ۵ مگابایت
+          </small>
         )}
       </label>
       <DepositFields fee={info.fee!} />
@@ -382,7 +385,7 @@ export function ManualForm(props: FormProps) {
         <option value="exception">پرداخت ناقص با تمدید استثنایی</option>
         <option value="free">دوره رایگان</option>
       </SelectField>
-      {student && !info && <LoadState error={r.error} reload={r.reload} />}
+      {student && !info && <LoadState shape="form" error={r.error} reload={r.reload} />}
       {info && (
         <div key={student + mode} className="bill-fields">
           <MembershipStatus info={info} />

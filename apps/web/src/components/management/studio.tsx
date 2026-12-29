@@ -1,4 +1,5 @@
 'use client';
+import { OperationsPanel } from './operations';
 import { useState } from 'react';
 import Image from 'next/image';
 import { toast } from 'sonner';
@@ -6,6 +7,7 @@ import { CreditCard, FileText, MessageSquare, CalendarDays, Radio } from 'lucide
 import { latinDigits, messageLabels, studioSchema, type StudioSettings } from '@zfr/shared';
 import { useCommand } from '@/store/commands';
 import { panelApi, resource } from '@/store/data';
+import { Skeleton } from '../ui/states';
 import { Button } from '../ui/button';
 import { Field, SelectField, TextAreaField } from '../ui/field';
 import { Dialog } from '../ui/dialog';
@@ -17,7 +19,7 @@ export function Studio({ csrfToken }: { csrfToken: string }) {
   const result = resource(panelApi.useStudioQuery());
   const [open, setOpen] = useState(false),
     [busy, setBusy] = useState(false);
-  if (!result.data) return <LoadState error={result.error} reload={result.reload} />;
+  if (!result.data) return <LoadState shape="form" error={result.error} reload={result.reload} />;
   return (
     <div className="management">
       <div className="desk-grid">
@@ -45,6 +47,7 @@ export function Studio({ csrfToken }: { csrfToken: string }) {
         </section>
         <Limo />
       </div>
+      <OperationsPanel />
       <StudioForm initial={result.data} csrfToken={csrfToken} />
     </div>
   );
@@ -55,6 +58,9 @@ function Limo() {
     refetchOnReconnect: false,
   });
   const info = result.data;
+  const { data: ops } = panelApi.useOperationsQuery();
+  const prices = info?.rates.map((rate) => rate.rial) ?? [];
+  const accepted = ops?.smsAccepted ?? 0;
   return (
     <section className="card studio-box">
       <h2>
@@ -65,7 +71,9 @@ function Limo() {
       <Button variant="secondary" loading={result.isFetching} onClick={() => check()}>
         استعلام وضعیت لیمو
       </Button>
-      {result.isError ? (
+      {result.isFetching ? (
+        <Skeleton shape="form" />
+      ) : result.isError ? (
         <p role="alert" className="form-error">
           استعلام ممکن نشد. اتصال و تنظیمات سرویس را بررسی کنید.
         </p>
@@ -76,6 +84,14 @@ function Limo() {
               <>
                 <p>اتصال برقرار است · {info.credit?.toLocaleString('fa-IR')} ریال اعتبار</p>
                 <p>ظرفیت تقریبی {info.smsCount?.toLocaleString('fa-IR')} پیامک</p>
+                {!!prices.length && accepted > 0 && (
+                  <p>
+                    برآورد امروز برای پیام‌های تک‌بخشی از{' '}
+                    {(Math.min(...prices) * accepted).toLocaleString('fa-IR')} تا{' '}
+                    {(Math.max(...prices) * accepted).toLocaleString('fa-IR')} ریال است. هزینه قطعی
+                    را در صورت‌حساب لیمو ببینید.
+                  </p>
+                )}
                 {!!info.rates.length && (
                   <details className="rate-list">
                     <summary>تعرفه اپراتورها</summary>
@@ -117,10 +133,15 @@ function StudioForm({ initial, csrfToken }: { initial: StudioSettings; csrfToken
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   async function upload(file: File) {
+    if (busy || reading) return;
     setReading(true);
     setError('');
     try {
-      if (!['image/jpeg', 'image/webp', 'image/png'].includes(file.type) || file.size > 130 * 1024)
+      if (
+        !['image/jpeg', 'image/webp', 'image/png'].includes(file.type) ||
+        !file.size ||
+        file.size > 130 * 1024
+      )
         throw new Error('تصویر PNG، JPEG یا WebP تا ۱۳۰ کیلوبایت انتخاب کنید.');
       const source = await new Promise<string>((resolve, reject) => {
         const reader = new FileReader();
@@ -139,6 +160,7 @@ function StudioForm({ initial, csrfToken }: { initial: StudioSettings; csrfToken
     <ValidatedForm
       className="management"
       onSubmit={async (e) => {
+        if (reading || busy) return;
         const form = new FormData(e.currentTarget);
         const parsed = studioSchema.safeParse({
           revision: values.revision,
@@ -228,7 +250,7 @@ function StudioForm({ initial, csrfToken }: { initial: StudioSettings; csrfToken
               alt="پیش‌نمایش لوگو"
             />
             <label className="logo-upload button button-secondary button-small">
-              انتخاب لوگو
+              {reading ? 'در حال خواندن تصویر…' : 'انتخاب لوگو'}
               <input
                 type="file"
                 accept="image/png,image/jpeg,image/webp"

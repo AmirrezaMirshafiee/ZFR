@@ -11,6 +11,7 @@ import './controls.css';
 import './billing.css';
 import './portal.css';
 import './management.css';
+import './feedback.css';
 const estedad = localFont({
   src: '../../public/fonts/estedad.woff2',
   variable: '--font-estedad',

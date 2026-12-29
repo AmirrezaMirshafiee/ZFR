@@ -51,7 +51,7 @@ export const Otp = model(
     mobile: { type: String, required: true, unique: true },
     provider: { type: String, default: 'local' },
     purpose: { type: String, default: 'reset' },
-    userId: { type: Schema.Types.ObjectId, required: true },
+    userId: { type: Schema.Types.ObjectId, default: null },
     authVersion: { type: Number, required: true },
     codeHash: { type: String, required: true, select: false },
     expiresAt: { type: Date, required: true, expires: 0 },

@@ -58,6 +58,13 @@ export function createStorage(config: Config): FileStorage {
     async remove(key) {
       await requireClient().send(new DeleteObjectCommand({ Bucket: config.S3_BUCKET, Key: key }));
     },
+    async backupRead(key) {
+      const result = await requireClient().send(
+        new GetObjectCommand({ Bucket: config.S3_BUCKET, Key: key }),
+      );
+      if (!result.Body) throw new Error('BACKUP_FILE_MISSING');
+      return Buffer.from(await result.Body.transformToByteArray());
+    },
     async signedUrl(key, mime) {
       return getSignedUrl(
         requireClient(),

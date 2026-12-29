@@ -109,3 +109,45 @@ test('SMS login validates mobile and shows provider unavailability without losin
   await expect(page.getByRole('main').getByRole('alert')).toContainText('هنوز فعال نیست');
   await expect(page.getByRole('button', { name: 'دریافت کد ورود' })).toBeEnabled();
 });
+
+test('a verified unregistered student sees a private explanation and can correct the number', async ({
+  page,
+}, info) => {
+  await page.route('**/api/v1/auth/otp/request', (route) =>
+    route.fulfill({ status: 202, json: { expiresIn: 120 } }),
+  );
+  await page.route('**/api/v1/auth/otp/verify', (route) =>
+    route.fulfill({
+      status: 403,
+      json: {
+        error: {
+          code: 'NOT_ENROLLED',
+          message:
+            'شما با این شماره ثبت نشده‌اید یا حسابتان فعال نیست. برای ثبت‌نام یا فعال‌سازی با مربی تماس بگیرید.',
+        },
+      },
+    }),
+  );
+  await page.goto('/login/otp');
+  await page.getByLabel('شماره موبایل').fill('09120000000');
+  await page.getByRole('button', { name: 'دریافت کد ورود' }).click();
+  await page.getByLabel('کد پیامکی').fill('۱۲۳۴۵');
+  await page.getByRole('button', { name: 'تأیید و ورود' }).click();
+  await expect(page.getByRole('main').getByRole('alert')).toContainText('ثبت نشده‌اید');
+  await expect(page.locator('.zfr-toast')).toContainText('ثبت نشده‌اید');
+  await expect(page.getByLabel('شماره موبایل')).toBeEnabled();
+  const notice = page.locator('.zfr-toast');
+  await expect(notice).toHaveAttribute('data-mounted', 'true');
+  await notice.evaluate(async (el) => {
+    await Promise.all(el.getAnimations().map((a) => a.finished.catch(() => {})));
+  });
+  const button = page.getByRole('button', { name: 'بستن پیام' });
+  const closeRect = (await button.boundingBox())!;
+  const toastRect = (await notice.boundingBox())!;
+  expect(closeRect.x).toBeGreaterThan(toastRect.x);
+  expect(closeRect.x + closeRect.width).toBeLessThan(toastRect.x + toastRect.width / 2);
+  expect(closeRect.y).toBeGreaterThan(toastRect.y);
+  await page.screenshot({ path: 'output/previews/toast-' + info.project.name + '.png' });
+  await page.getByRole('button', { name: 'بستن پیام' }).click();
+  await expect(page.locator('.zfr-toast')).toHaveCount(0);
+});

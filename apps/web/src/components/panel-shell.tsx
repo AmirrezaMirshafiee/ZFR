@@ -1,4 +1,5 @@
 'use client';
+import { LinkProgress, QueryProgress } from './ui/pending';
 import { NotificationSettings } from './student/notification-settings';
 import { useCommand } from '@/store/commands';
 import Link from 'next/link';
@@ -82,6 +83,7 @@ export function PanelShell({
           >
             <Icon size={20} />
             {title}
+            <LinkProgress />
             {pathname === href && <span className="nav-dot" />}
           </Link>
         ) : (
@@ -129,6 +131,7 @@ export function PanelShell({
         </aside>
       )}
       <div className="panel-main">
+        <QueryProgress />
         <header className="topbar">
           <div className="topbar-heading">
             {!student && (
@@ -198,6 +201,7 @@ export function PanelShell({
               >
                 <Icon size={22} />
                 {title}
+                <LinkProgress />
               </Link>
             ) : (
               <span key={title} aria-disabled="true" title="به‌زودی">
@@ -318,6 +322,7 @@ function LiveBell({ student }: { student: boolean }) {
       aria-label={'پیام‌های خوانده‌نشده، ' + count.toLocaleString('fa-IR')}
     >
       <Bell size={20} />
+      {unread.isLoading && <span className="loading-dot shimmer" />}
       {count > 0 && <b aria-live="polite">{count > 99 ? '۹۹+' : count.toLocaleString('fa-IR')}</b>}
     </Link>
   );

@@ -1,5 +1,5 @@
 import mongoose, { Schema, model, type ClientSession } from 'mongoose';
-import sharp from 'sharp';
+import { normalizeUpload } from '../files/normalize.js';
 import { Router } from 'express';
 import { studioDefaults, studioSchema, type StudioSettings } from '@zfr/shared';
 import { AppError } from '../../core/errors.js';
@@ -37,25 +37,9 @@ export async function pdfStyle(session: ClientSession) {
   return { logo, pdfTheme, pdfFooter };
 }
 async function normalizeLogo(value: string) {
-  try {
-    const input = Buffer.from(value.split(',')[1]!, 'base64');
-    const image = sharp(input, { limitInputPixels: 4000000 });
-    const metadata = await image.metadata();
-    if (!['png', 'jpeg', 'webp'].includes(metadata.format) || (metadata.pages ?? 1) > 1)
-      throw new Error();
-    const bytes = await image
-      .rotate()
-      .resize(320, 200, { fit: 'inside', withoutEnlargement: true })
-      .webp()
-      .toBuffer();
-    return 'data:image/webp;base64,' + bytes.toString('base64');
-  } catch {
-    throw new AppError(
-      422,
-      'VALIDATION',
-      'لوگو باید تصویر معتبر با حداکثر چهار میلیون پیکسل باشد.',
-    );
-  }
+  const input = Buffer.from(value.split(',')[1]!, 'base64');
+  const { data } = await normalizeUpload(input, 'logo');
+  return 'data:image/webp;base64,' + data.toString('base64');
 }
 export function studioRouter(config: Config) {
   const r = Router();

@@ -37,6 +37,7 @@ import { TextAreaField } from '../ui/field';
 import { StudentEditor, CredentialTicket } from './editor';
 export function Avatar({ student }: { student: Student }) {
   const [source, setSource] = useState<{ id: string; url: string } | null>(null);
+  const [loaded, setLoaded] = useState<string | null>(null);
   useEffect(() => {
     let active = true;
     if (student.avatarFileId)
@@ -44,13 +45,18 @@ export function Avatar({ student }: { student: Student }) {
         .then(({ url }) => {
           if (active) setSource({ id: student.avatarFileId!, url });
         })
-        .catch(() => {});
+        .catch(() => {
+          if (active) setLoaded(student.avatarFileId);
+        });
     return () => {
       active = false;
     };
   }, [student.avatarFileId]);
   return (
     <span className="avatar avatar-large">
+      {student.avatarFileId && loaded !== student.avatarFileId && (
+        <span className="shimmer loading-avatar" role="status" aria-label="دریافت تصویر" />
+      )}
       {source?.id === student.avatarFileId ? (
         <Image
           unoptimized
@@ -58,7 +64,11 @@ export function Avatar({ student }: { student: Student }) {
           alt={student.name}
           width={85}
           height={85}
-          onError={() => setSource(null)}
+          onLoad={() => setLoaded(student.avatarFileId)}
+          onError={() => {
+            setLoaded(student.avatarFileId);
+            setSource(null);
+          }}
         />
       ) : (
         student.name.slice(0, 1)
@@ -81,11 +91,13 @@ function AvatarEditor({
   const [busy, setBusy] = useState(false),
     input = useRef<HTMLInputElement>(null);
   async function upload(file?: File) {
-    if (!file) return;
+    if (!file || busy) return;
     if (
+      !file.size ||
       file.size > 5 * 1024 * 1024 ||
       !['image/png', 'image/jpeg', 'image/webp'].includes(file.type)
     ) {
+      if (input.current) input.current.value = '';
       toast.error('تصویر JPG، PNG یا WebP تا ۵ مگابایت انتخاب کنید.');
       return;
     }
@@ -117,6 +129,7 @@ function AvatarEditor({
         className="sr-only"
         type="file"
         accept="image/jpeg,image/png,image/webp"
+        disabled={busy}
         ref={input}
         onChange={(event) => void upload(event.target.files?.[0])}
         aria-label="تصویر پروفایل"

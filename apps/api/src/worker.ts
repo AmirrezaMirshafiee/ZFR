@@ -1,3 +1,5 @@
+import { monitored } from './core/operations.js';
+import { makeBackup } from './core/backup.js';
 import { createPushSender } from './modules/notifications/push.js';
 import { scheduleReminders } from './modules/billing/reminders.js';
 import { TIME_ZONE } from '@zfr/shared';
@@ -21,18 +23,33 @@ const push = createPushSender(config);
 agenda.define(
   'outbox.dispatch',
   async () => {
-    await dispatchNext(sms, new Date(), trainingJobs(createStorage(config)), push);
+    await monitored('dispatch', () =>
+      dispatchNext(sms, new Date(), trainingJobs(createStorage(config)), push),
+    );
   },
   { concurrency: 1, lockLifetime: 120000 },
 );
 agenda.define(
   'billing.reminders',
   async () => {
-    await scheduleReminders();
+    await monitored('reminders', () => scheduleReminders());
   },
   { concurrency: 1 },
 );
+agenda.define(
+  'backup.nightly',
+  async () => {
+    if (config.BACKUP_DIR)
+      await monitored('backup', () => makeBackup(config, createStorage(config)));
+  },
+  { concurrency: 1, lockLifetime: 3600000 },
+);
 await agenda.start();
+if (config.BACKUP_DIR)
+  await agenda.every('0 2 * * *', 'backup.nightly', undefined, {
+    timezone: TIME_ZONE,
+    skipImmediate: true,
+  });
 await agenda.every('0 9 * * *', 'billing.reminders', undefined, {
   timezone: TIME_ZONE,
   skipImmediate: true,

@@ -448,3 +448,32 @@
     font-size: 9px;
   }
 }
+
+.operations h2 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.operations h2 svg {
+  color: var(--on-tint);
+}
+.ops-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));
+  gap: 10px;
+}
+.ops-grid > div {
+  display: grid;
+  gap: 5px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 15px;
+  background: var(--control);
+}
+.ops-grid small {
+  font-size: 11px;
+  color: var(--muted);
+}
+.ops-grid b {
+  font-size: 14px;
+}

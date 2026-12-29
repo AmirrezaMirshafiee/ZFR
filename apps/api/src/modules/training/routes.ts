@@ -473,7 +473,7 @@ export function notificationRouter() {
         ? {
             type:
               q.kind === 'failed'
-                ? { $in: ['pdf.failed', 'sms.failed'] }
+                ? { $in: ['pdf.failed', 'sms.failed', 'system.failed'] }
                 : q.kind === 'billing'
                   ? {
                       $in: [

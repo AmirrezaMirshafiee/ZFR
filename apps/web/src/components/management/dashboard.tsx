@@ -40,7 +40,7 @@ export function CoachDashboard() {
     }),
   );
   const data = result.data;
-  if (!data) return <LoadState reload={result.reload} error={result.error} />;
+  if (!data) return <LoadState shape="dashboard" reload={result.reload} error={result.error} />;
   const peak = Math.max(1, ...data.trend.map((d) => d.amount));
   return (
     <div className="management">

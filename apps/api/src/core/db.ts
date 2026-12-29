@@ -1,3 +1,4 @@
+import { SmsDaily } from './operations.js';
 import { Studio } from '../modules/settings/studio.js';
 import { Preference, Subscription } from '../modules/notifications/push.js';
 import { DownloadLog } from '../modules/files/routes.js';
@@ -29,6 +30,7 @@ export async function connectDb(uri: string) {
       DownloadLog,
       Settings,
       Studio,
+      SmsDaily,
       PaymentModel,
       Delivery,
       ExerciseModel,

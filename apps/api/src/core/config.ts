@@ -5,6 +5,12 @@ const schema = z
     PORT: z.coerce.number().int().min(1).max(65535).default(4000),
     APP_ORIGIN: z.url().default('http://localhost:3000'),
     MONGODB_URI: z.string().regex(/^mongodb(?:\+srv)?:\/\//),
+    BACKUP_DIR: z.string().optional(),
+    BACKUP_KEY: z
+      .string()
+      .regex(/^[A-Za-z0-9+/]{43}=$/)
+      .or(z.literal(''))
+      .optional(),
     SESSION_DAYS: z.coerce.number().int().min(1).max(30).default(7),
     FILE_STORAGE: z.enum(['s3', 'local']).default('s3'),
     LOCAL_STORAGE_DIR: z.string().default('.local/files'),
@@ -39,6 +45,12 @@ const schema = z
     SMS_TOKEN: z.string().optional(),
   })
   .superRefine((env, ctx) => {
+    if (Boolean(env.BACKUP_DIR) !== Boolean(env.BACKUP_KEY))
+      ctx.addIssue({
+        code: 'custom',
+        path: ['BACKUP_DIR'],
+        message: 'Configure both backup directory and key',
+      });
     const vapid = [env.VAPID_SUBJECT, env.VAPID_PUBLIC_KEY, env.VAPID_PRIVATE_KEY].filter(Boolean);
     if (vapid.length && vapid.length !== 3)
       ctx.addIssue({
