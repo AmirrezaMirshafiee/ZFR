@@ -1,3 +1,4 @@
+import { seedExercises } from './modules/training/catalog.js';
 import mongoose from 'mongoose';
 import { mobileSchema, passwordSchema } from '@zfr/shared';
 import { loadConfig } from './core/config.js';
@@ -36,6 +37,7 @@ try {
     });
     console.info('Coach created. Password change is required on first login.');
   }
+  console.info('Exercise catalog', await seedExercises());
 } finally {
   await mongoose.disconnect();
 }

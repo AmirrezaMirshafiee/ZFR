@@ -14,6 +14,7 @@ import {
 import {
   formatPersianDate,
   tehranDate,
+  sessionParts,
   trainingItems,
   wodLabels,
   wodSummary,
@@ -227,16 +228,20 @@ function Sessions({ version, today }: { version: ProgramVersion; today: string }
           <p className="muted">امروز برای بازیابی و استراحت در نظر گرفته شده است.</p>
         ) : (
           <>
-            {rows(day.items)}
-            {(day.blocks ?? []).map((b) => (
-              <div key={b.id} className="workout-block">
+            {sessionParts(day).map(({ key, title, items, block }) => (
+              <section
+                key={key}
+                className={block ? 'workout-block' : 'session-stage'}
+                aria-label={title}
+              >
                 <h3>
-                  <b dir="ltr">{wodLabels[b.format]}</b> {b.title}
+                  {block && <b dir="ltr">{wodLabels[block.format]} </b>}
+                  {(!block || title !== wodLabels[block.format]) && title}
                 </h3>
-                <p>{wodSummary(b)}</p>
-                {b.note && <p className="muted">{b.note}</p>}
-                {rows(b.items)}
-              </div>
+                {block && <p>{wodSummary(block)}</p>}
+                {block?.note && <p className="muted">{block.note}</p>}
+                {rows(items)}
+              </section>
             ))}
           </>
         )}

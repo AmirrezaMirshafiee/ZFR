@@ -202,7 +202,7 @@ export function Pagination({
   data,
   busy,
 }: {
-  list: List;
+  list: { go: (page: number) => void };
   data?: { page: number; pages: number; total: number };
   busy: boolean;
 }) {

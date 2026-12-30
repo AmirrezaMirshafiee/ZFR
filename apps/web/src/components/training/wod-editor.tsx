@@ -6,6 +6,7 @@ import { Button } from '../ui/button';
 import { Field, SelectField } from '../ui/field';
 
 import { panelApi, resource as queryResource } from '@/store/data';
+import { Pagination } from '../ui/list-controls';
 import { useSearchTerm, LoadState } from './common';
 
 type Format = WodBlock['format'];
@@ -38,9 +39,10 @@ function MovementPicker({
   onChange: (block: WodBlock) => void;
 }) {
   const [q, setQ] = useState(''),
+    [page, setPage] = useState(1),
     [selected, setSelected] = useState('');
   const term = useSearchTerm(q);
-  const resource = queryResource(panelApi.useExercisesQuery({ q: term }));
+  const resource = queryResource(panelApi.useExercisesQuery({ q: term, page }));
   return (
     <div className="wod-picker">
       <Field
@@ -48,6 +50,7 @@ function MovementPicker({
         value={q}
         maxLength={80}
         onChange={(e) => {
+          setPage(1);
           setQ(e.target.value);
           setSelected('');
         }}
@@ -65,6 +68,16 @@ function MovementPicker({
           </option>
         ))}
       </SelectField>
+      <Pagination
+        list={{
+          go: (p) => {
+            setSelected('');
+            setPage(p);
+          },
+        }}
+        data={resource.data}
+        busy={resource.loading || term !== q.trim()}
+      />
       {!resource.data && <LoadState error={resource.error} reload={resource.reload} />}
       <Button
         variant="secondary"

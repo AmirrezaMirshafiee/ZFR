@@ -8,6 +8,7 @@ import { z } from 'zod';
 import { randomUUID } from 'node:crypto';
 import {
   exerciseSchema,
+  stageKeys,
   trainingItems,
   cloneTrainingDays,
   canPublishDays,
@@ -38,9 +39,26 @@ const id = (value: unknown) => {
   return p.data;
 };
 const revision = z.object({ revision: z.number().int().min(0) }).strict();
+// Keep the original coach-entered spelling and try a common catalog spelling as well.
+// Both alternatives go through the same escaped, literal search.
+function exerciseTerm(value: string) {
+  const input = normalizeSearch(value);
+  const alternate = input
+    .replace(/(زیر|بالا) (بغل|سینه)/g, '$1$2')
+    .replace(/سر شانه/g, 'سرشانه')
+    .replace(/(جلو|پشت)(پا|بازو)/g, '$1 $2')
+    .replace(/سیمکش/g, 'سیم کش')
+    .replaceAll('-', ' ');
+  const original = literalSearch(input);
+  return input === alternate
+    ? original
+    : new RegExp(original.source + '|' + literalSearch(alternate).source, 'i');
+}
 const exerciseQuery = listQuery.extend({
   sort: byName,
   muscle: listQuery.shape.q,
+  equipment: listQuery.shape.q,
+  purpose: z.enum(stageKeys).optional(),
   difficulty: z.enum(['beginner', 'intermediate', 'advanced']).optional(),
 });
 const programQuery = listQuery.extend({
@@ -100,10 +118,13 @@ export function trainingRouter() {
   r.use(['/exercises', '/programs', '/templates', '/calendar', '/versions'], requireRole('coach'));
   r.get('/exercises', async (req, res) => {
     const q = exerciseQuery.parse(req.query);
+    const term = exerciseTerm(q.q);
     const filter = {
       archivedAt: null,
-      ...search(q.q, 'searchName', 'equipment', 'primaryMuscle'),
-      ...(q.muscle ? { primaryMuscle: literalSearch(q.muscle) } : {}),
+      ...(q.q ? { $or: [{ searchName: term }, { equipment: term }, { primaryMuscle: term }] } : {}),
+      ...(q.muscle ? { primaryMuscle: exerciseTerm(q.muscle) } : {}),
+      ...(q.equipment ? { equipment: exerciseTerm(q.equipment) } : {}),
+      ...(q.purpose ? { purpose: q.purpose === 'main' ? { $in: ['main', null] } : q.purpose } : {}),
       ...(q.difficulty ? { difficulty: q.difficulty } : {}),
     };
     const [items, total] = await Promise.all([

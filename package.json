@@ -16,14 +16,16 @@
     "typecheck": "npm run typecheck --workspaces --if-present",
     "lint": "eslint . --max-warnings=0",
     "test": "vitest run",
-    "test:e2e": "playwright test",
+    "test:e2e": "node scripts/test-panels.mjs",
     "audit:site": "node scripts/audit-site.mjs",
     "seed": "npm run seed -w @zfr/api",
+    "seed:exercises": "node --env-file-if-exists=.env --import tsx scripts/seed-exercises.ts",
     "backup": "node --env-file-if-exists=.env --import tsx scripts/recovery.ts create",
     "restore:check": "node --env-file-if-exists=.env --import tsx scripts/recovery.ts check",
     "worker": "npm run worker -w @zfr/api",
     "pdf:sample": "node scripts/pdf-sample.mjs",
-    "format": "prettier --write apps packages scripts tests *.ts *.mjs *.json .github/workflows/ci.yml compose.yaml README.md"
+    "format": "prettier --write apps packages scripts tests *.ts *.mjs *.json .github/workflows/ci.yml compose.yaml README.md",
+    "demo": "concurrently -k -n demo,web \"node --import tsx scripts/studio-demo.ts\" \"API_INTERNAL_URL=http://127.0.0.1:4002 SITE_URL=http://127.0.0.1:3002 npm run dev -w @zfr/web -- --hostname 127.0.0.1 --port 3002\""
   },
   "devDependencies": {
     "@eslint/js": "^9.39.0",

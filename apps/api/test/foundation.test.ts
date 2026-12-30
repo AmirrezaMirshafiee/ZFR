@@ -6,7 +6,8 @@ import { makeBackup, restoreBackup } from '../src/core/backup';
 import { reportFailure, recordOtp } from '../src/core/operations';
 import { PDFDocument } from 'pdf-lib';
 import ExcelJS from 'exceljs';
-import { Assignment } from '../src/modules/training/models';
+import { seedExercises, exerciseCatalog } from '../src/modules/training/catalog';
+import { Assignment, ExerciseModel } from '../src/modules/training/models';
 import * as webpush from 'web-push';
 import { Subscription } from '../src/modules/notifications/push';
 import { notify } from '../src/modules/notifications/notify';
@@ -1030,6 +1031,97 @@ describe('training phase 4', () => {
     expect(published.status).toBe(200);
     return published.body;
   }
+
+  it('imports verified references once, filters stages and preserves edits and archives', async () => {
+    const f = await fixture();
+    const rows = exerciseCatalog();
+    expect(rows.length).toBeGreaterThanOrEqual(350);
+    expect(new Set(rows.map((r) => r.videoUrl)).size).toBe(rows.length);
+    for (const row of rows) {
+      expect(row.videoUrl).toMatch(
+        /^https:\/\/(weighttraining\.guide\/exercises|www\.crossfit\.com\/essentials|www\.physitrack\.com\/exercise-library)\/[a-z0-9-]+\/?$/,
+      );
+      expect(
+        [
+          row.primaryMuscle,
+          row.equipment,
+          row.nameEn,
+          row.nameFa,
+          row.instructions,
+          row.mistakes,
+        ].every(Boolean),
+      ).toBe(true);
+    }
+    await f
+      .post('/exercises', {
+        nameFa: 'پرس سینه هالتر',
+        primaryMuscle: 'سینه',
+        instructions: 'راهنمای مربی',
+      })
+      .expect(201);
+    expect((await seedExercises()).added).toBe(rows.length - 1);
+    const list = (q: object) => f.agent.get('/api/v1/exercises').query(q);
+    const warm = await list({ purpose: 'warmup' }).expect(200);
+    expect(warm.body.total).toBe(rows.filter((r) => r.purpose === 'warmup').length);
+    const filtered = await list({
+      purpose: 'main',
+      equipment: 'دمبل',
+      muscle: 'سینه',
+      q: 'Dumbbell Bench Press',
+    }).expect(200);
+    expect(filtered.body.items.some((x: { nameFa: string }) => x.nameFa === 'پرس سینه دمبل')).toBe(
+      true,
+    );
+    const spelling = await list({ muscle: 'زیر بغل', equipment: 'سیمکش' }).expect(200);
+    expect(spelling.body.total).toBeGreaterThan(0);
+    expect((await list({ q: 'جلو بازو.*' })).body.total).toBe(0);
+    await list({ purpose: 'invalid' }).expect(422);
+    const [a, b] = warm.body.items;
+    await f
+      .patch('/exercises/' + a.id, {
+        nameFa: 'ویرایش مربی',
+        primaryMuscle: a.primaryMuscle,
+        revision: 0,
+        purpose: 'warmup',
+      })
+      .expect(200);
+    await f.post('/exercises/' + b.id + '/archive', { revision: 0 }).expect(200);
+    expect((await seedExercises()).added).toBe(0);
+    expect((await ExerciseModel.findById(a.id))?.nameFa).toBe('ویرایش مربی');
+    expect((await ExerciseModel.findById(b.id))?.archivedAt).toBeTruthy();
+    expect((await ExerciseModel.findOne({ nameFa: 'پرس سینه هالتر' }))?.instructions).toBe(
+      'راهنمای مربی',
+    );
+  });
+  it('validates references in both extra stages before saving a draft and before publication', async () => {
+    const f = await fixture();
+    const movement = f.body.days[0]!.items[0]!;
+    for (const key of ['warmup', 'cooldown']) {
+      const save = (change: object) =>
+        f.post('/programs', {
+          ...f.body,
+          days: [{ ...f.body.days[0], [key]: [{ ...movement, id: key, ...change }] }],
+        });
+      expect(
+        (await save({ exerciseId: String(new mongoose.Types.ObjectId()) })).status,
+      ).toBeGreaterThanOrEqual(400);
+      expect(
+        (await save({ mediaIds: [String(new mongoose.Types.ObjectId())] })).status,
+      ).toBeGreaterThanOrEqual(400);
+    }
+    const extra = await f
+      .post('/exercises', { nameFa: 'کشش آزمایشی', primaryMuscle: 'پا', purpose: 'cooldown' })
+      .expect(201);
+    const days = [
+      { ...f.body.days[0], cooldown: [{ ...movement, id: 'cool', exerciseId: extra.body.id }] },
+    ];
+    await f.patch('/programs/' + f.program.id, { ...f.body, days, revision: 0 }).expect(200);
+    await f.post('/programs/' + f.program.id + '/ready', { revision: 1 }).expect(200);
+    await f.post('/exercises/' + extra.body.id + '/archive', { revision: 0 }).expect(200);
+    const blocked = await f.post('/programs/' + f.program.id + '/publish', { revision: 2 });
+    expect(blocked.status).toBe(422);
+    expect(await Version.countDocuments()).toBe(0);
+  });
   it('applies literal text, filter and sort constraints before returning training results', async () => {
     const f = await fixture();
     const get = (path: string, query: Record<string, string>) =>

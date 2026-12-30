@@ -29,7 +29,7 @@ test('coach reports reconcile, download and update unread messages across tabs',
     await route.continue();
   });
   await page.goto('/login');
-  await page.getByLabel('شماره موبایل').fill(mode === 'desktop' ? '09120000011' : '09120000012');
+  await page.getByLabel('شماره موبایل').fill('09120000001');
   await page.getByLabel('رمز عبور', { exact: true }).fill('E2e-test-password-42');
   const connected = page.waitForResponse(
     (r) => r.url().endsWith('/notifications/stream') && r.status() === 200,
@@ -64,11 +64,15 @@ test('coach reports reconcile, download and update unread messages across tabs',
     .getByRole('navigation', { name: 'انتخاب گزارش' })
     .getByRole('link', { name: 'شاگردان' })
     .click();
+  // The old income table stays mounted while Next navigates. Wait for the requested report.
+  await expect(page.locator('.report-total h2')).toContainText('شاگردان');
   await expect(page.locator('.report-line').first()).toBeVisible();
   await page
     .getByRole('navigation', { name: 'انتخاب گزارش' })
     .getByRole('link', { name: 'درآمد' })
     .click();
+  await expect(page.locator('.report-total h2')).toContainText('درآمد');
+  await expect(search.getByRole('searchbox')).toHaveValue('');
   await expect(page.locator('.report-total strong')).toHaveText(monthly);
   await page.goto('/coach/settings');
   await expect(page.getByRole('heading', { name: 'وضعیت سرویس‌ها' })).toBeVisible();

@@ -1,3 +1,4 @@
+import { seedExercises } from '../apps/api/src/modules/training/catalog';
 import { PaymentModel } from '../apps/api/src/modules/billing/models';
 import { generateVAPIDKeys } from 'web-push';
 import { readFile } from 'node:fs/promises';
@@ -37,6 +38,7 @@ const config = loadConfig({
   PORT: '4001',
 });
 await connectDb(config.MONGODB_URI);
+await seedExercises();
 const passwordHash = await hashPassword('E2e-test-password-42');
 const users = await User.create([
   ...['09120000008', '09120000009'].map((mobile) => ({
@@ -46,13 +48,6 @@ const users = await User.create([
     role: 'student',
     mustChangePassword: false,
   })),
-  {
-    mobile: '09120000005',
-    name: 'مربی پرداخت',
-    passwordHash,
-    role: 'coach',
-    mustChangePassword: false,
-  },
   {
     mobile: '09120000006',
     name: 'شاگرد پرداخت دسکتاپ',
@@ -103,15 +98,15 @@ const users = await User.create([
     role: 'student',
     mustChangePassword: true,
   },
-  ...['09120000011', '09120000012'].map((mobile) => ({
+  ...['09120000013', '09120000014', '09120000015'].map((mobile, index) => ({
     mobile,
-    name: 'مربی گزارش',
+    role: 'student',
     passwordHash,
-    role: 'coach',
     mustChangePassword: false,
+    name: ['شاگرد مرحله دسکتاپ', 'شاگرد مرحله موبایل', 'شاگرد مستقل'][index]!,
   })),
 ]);
-for (const u of users.filter((u) => u.name === 'مربی گزارش'))
+for (const u of users.filter((u) => u.role === 'coach'))
   await Notification.create({
     userId: u._id,
     type: 'payment.submitted',
@@ -156,7 +151,7 @@ for (const student of users.filter((u) => ['09120000006', '09120000007'].include
     assignmentId: new mongoose.Types.ObjectId(),
     studentId: student._id,
     studentName: student.name,
-    coachName: 'مربی پرداخت',
+    coachName: 'مربی آزمایشی',
     number: 1,
     pdfFileId: file._id,
     pdfStatus: 'ready',
@@ -262,6 +257,15 @@ for (const student of users.filter((u) => ['09120000008', '09120000009'].include
     type: 'program.published',
     dedupeKey: 'portal:' + studentId,
     message: 'نسخه دوم برنامه تمرینی شما منتشر شد.',
+  });
+}
+for (const u of users.filter((u) =>
+  ['09120000013', '09120000014', '09120000015'].includes(u.mobile),
+)) {
+  await BillingPeriod.create({
+    studentId: u._id,
+    startDate: addDays(tehranDate(), -1),
+    endDate: addDays(tehranDate(), 28),
   });
 }
 const server = createApp(config, {

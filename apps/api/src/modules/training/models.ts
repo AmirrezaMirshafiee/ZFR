@@ -4,6 +4,8 @@ export const ExerciseModel = model(
   'Exercise',
   new Schema(
     {
+      catalogId: { type: String, unique: true, sparse: true },
+      purpose: { type: String, default: 'main' },
       nameFa: String,
       nameEn: String,
       searchName: String,

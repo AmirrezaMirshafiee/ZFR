@@ -18,10 +18,26 @@ import {
   arrayMove,
 } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
-import { GripVertical, ArrowUp, ArrowDown, Copy, Trash2 } from 'lucide-react';
+import {
+  Flame,
+  Dumbbell,
+  Wind,
+  Plus,
+  GripVertical,
+  ArrowUp,
+  ArrowDown,
+  Copy,
+  Trash2,
+} from 'lucide-react';
 import { toast } from 'sonner';
 import {
   programSchema,
+  stageKeys,
+  stageLabels,
+  stageLimit,
+  stageField,
+  type Stage,
+  trainingItems,
   cloneTrainingDays,
   canPublishDays,
   type Program,
@@ -30,7 +46,7 @@ import {
   type TrainingDay,
 } from '@zfr/shared';
 import { Button } from '../ui/button';
-import { Field } from '../ui/field';
+import { Field, SelectField } from '../ui/field';
 import { ValidatedForm } from '../ui/form';
 import { Dialog } from '../ui/dialog';
 import {
@@ -97,6 +113,7 @@ function SortableItem({
     </div>
   );
 }
+const stageIcons = { warmup: Flame, main: Dumbbell, cooldown: Wind };
 function Builder({ initial, csrfToken }: { initial: Program; csrfToken: string }) {
   const api = useCommand();
   const router = useRouter();
@@ -109,6 +126,9 @@ function Builder({ initial, csrfToken }: { initial: Program; csrfToken: string }
     [preview, setPreview] = useState(false),
     [tab, setTab] = useState<'builder' | 'history'>('builder'),
     [q, setQ] = useState(''),
+    [stage, setStage] = useState<Stage>('main'),
+    [page, setPage] = useState(1),
+    [suggested, setSuggested] = useState(true),
     [selectedDay, setSelectedDay] = useState(initial.days[0]!.id),
     [historyPreview, setHistoryPreview] = useState<ProgramVersion | null>(null);
   const revision = useRef(initial.revision),
@@ -116,7 +136,11 @@ function Builder({ initial, csrfToken }: { initial: Program; csrfToken: string }
     alive = useRef(true);
   const term = useSearchTerm(q);
   const versions = useList('versions:' + initial.id);
-  const exercises = queryResource(panelApi.useExercisesQuery({ q: term })),
+  const destination = draft.days.find((d) => d.id === selectedDay && !d.isRest);
+  const field = stageField[stage];
+  const exercises = queryResource(
+      panelApi.useExercisesQuery({ q: term, page, purpose: suggested ? stage : '' }),
+    ),
     history = queryResource(
       panelApi.useVersionsQuery(
         { id: initial.id, params: versions.params },
@@ -190,8 +214,11 @@ function Builder({ initial, csrfToken }: { initial: Program; csrfToken: string }
   function dayUpdate(id: string, patch: Partial<TrainingDay>) {
     setDraft((p) => ({ ...p, days: p.days.map((d) => (d.id === id ? { ...d, ...patch } : d)) }));
   }
-  function move(day: TrainingDay, from: number, to: number) {
-    dayUpdate(day.id, { items: arrayMove(day.items, from, to) });
+  function chooseStage(next: Stage) {
+    setStage(next);
+    setPage(1);
+    setSuggested(true);
+    setQ('');
   }
   async function run(kind: string, fn: () => Promise<void>) {
     if (action || dirty || saving || inflight.current) return;
@@ -503,12 +530,14 @@ function Builder({ initial, csrfToken }: { initial: Program; csrfToken: string }
                         onChange={(e) => {
                           if (
                             e.target.checked &&
-                            (d.items.length || d.blocks.length) &&
+                            (trainingItems(d).length || d.blocks.length) &&
                             !window.confirm('حرکت‌های این روز حذف و روز استراحت شود؟')
                           )
                             return;
                           dayUpdate(d.id, {
                             isRest: e.target.checked,
+                            warmup: e.target.checked ? [] : d.warmup,
+                            cooldown: e.target.checked ? [] : d.cooldown,
                             items: e.target.checked ? [] : d.items,
                             blocks: e.target.checked ? [] : d.blocks,
                           });
@@ -519,141 +548,167 @@ function Builder({ initial, csrfToken }: { initial: Program; csrfToken: string }
                   </div>
                   {!d.isRest && (
                     <>
-                      <DndContext
-                        id={`day-${d.id}`}
-                        sensors={sensors}
-                        collisionDetection={closestCenter}
-                        onDragEnd={({ active, over }) => {
-                          if (over && active.id !== over.id)
-                            move(
-                              d,
-                              d.items.findIndex((i) => i.id === active.id),
-                              d.items.findIndex((i) => i.id === over.id),
-                            );
-                        }}
-                      >
-                        <SortableContext
-                          items={d.items.map((i) => i.id)}
-                          strategy={verticalListSortingStrategy}
-                        >
-                          {d.items.map((item, itemIndex) => (
-                            <SortableItem key={item.id} id={item.id}>
-                              {(handle) => (
-                                <>
-                                  <div className="item-heading">
-                                    {handle}
-                                    <b>{item.nameSnapshot}</b>
-                                    <Button
-                                      type="button"
-                                      variant="ghost"
-                                      size="icon"
-                                      aria-label="انتقال به بالا"
-                                      disabled={itemIndex === 0}
-                                      onClick={() => move(d, itemIndex, itemIndex - 1)}
-                                    >
-                                      <ArrowUp size={16} />
-                                    </Button>
-                                    <Button
-                                      type="button"
-                                      variant="ghost"
-                                      size="icon"
-                                      aria-label="انتقال به پایین"
-                                      disabled={itemIndex === d.items.length - 1}
-                                      onClick={() => move(d, itemIndex, itemIndex + 1)}
-                                    >
-                                      <ArrowDown size={16} />
-                                    </Button>
-                                    <Button
-                                      type="button"
-                                      variant="ghost"
-                                      size="icon"
-                                      aria-label="حذف حرکت"
-                                      onClick={() =>
-                                        dayUpdate(d.id, {
-                                          items: d.items.filter((i) => i.id !== item.id),
-                                        })
-                                      }
-                                    >
-                                      <Trash2 size={16} />
-                                    </Button>
-                                  </div>
-                                  <div className="item-fields">
-                                    {(
-                                      [
-                                        'sets',
-                                        'reps',
-                                        'weight',
-                                        'restSec',
-                                        'tempo',
-                                        'note',
-                                      ] as const
-                                    ).map((key) => (
-                                      <Field
-                                        key={key}
-                                        name={`${item.id}-${key}`}
-                                        label={
-                                          {
-                                            sets: 'ست',
-                                            reps: 'تکرار',
-                                            weight: 'وزنه',
-                                            restSec: 'استراحت (ثانیه)',
-                                            tempo: 'تمپو',
-                                            note: 'توضیح',
-                                          }[key]
-                                        }
-                                        type={
-                                          key === 'sets' || key === 'restSec' ? 'number' : 'text'
-                                        }
-                                        min={key === 'sets' ? 1 : 0}
-                                        max={key === 'sets' ? 30 : 1800}
-                                        maxLength={
-                                          key === 'note' ? 1000 : key === 'tempo' ? 40 : 80
-                                        }
-                                        value={item[key]}
-                                        required={['sets', 'reps', 'restSec'].includes(key)}
-                                        onChange={(e) =>
-                                          dayUpdate(d.id, {
-                                            items: d.items.map((i) =>
-                                              i.id === item.id
-                                                ? {
-                                                    ...i,
-                                                    [key]:
-                                                      key === 'sets' || key === 'restSec'
-                                                        ? e.target.valueAsNumber
-                                                        : e.target.value,
-                                                  }
-                                                : i,
-                                            ),
-                                          })
-                                        }
-                                      />
-                                    ))}
-                                  </div>
-                                </>
-                              )}
-                            </SortableItem>
-                          ))}
-                        </SortableContext>
-                      </DndContext>
-                      <Button
-                        type="button"
-                        variant={selectedDay === d.id ? 'primary' : 'secondary'}
-                        onClick={() => {
-                          setSelectedDay(d.id);
-                          document
-                            .getElementById('exercise-picker')
-                            ?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-                        }}
-                      >
-                        انتخاب حرکت برای این روز
-                      </Button>
-                      <WodEditor
-                        blocks={d.blocks}
-                        onChange={(blocks) => dayUpdate(d.id, { blocks })}
-                      />
-                      {!d.items.length && !d.blocks.length && (
-                        <p className="muted">یک حرکت از بانک سمت چپ انتخاب کنید.</p>
-                      )}
+                      {stageKeys.map((part) => {
+                        const keyName = stageField[part],
+                          items = d[keyName] ?? [],
+                          Icon = stageIcons[part];
+                        function move(from: number, to: number) {
+                          if (from >= 0 && to >= 0)
+                            dayUpdate(d.id, { [keyName]: arrayMove(items, from, to) });
+                        }
+                        return (
+                          <section className="day-stage" key={part} aria-label={stageLabels[part]}>
+                            <div className="stage-head">
+                              <h3>
+                                <Icon size={18} />
+                                {stageLabels[part]}
+                                <small>{items.length.toLocaleString('fa-IR')}</small>
+                              </h3>
+                              <Button
+                                size="small"
+                                variant={
+                                  selectedDay === d.id && stage === part ? 'primary' : 'secondary'
+                                }
+                                disabled={items.length >= stageLimit[part]}
+                                aria-label={'افزودن حرکت به ' + stageLabels[part]}
+                                onClick={() => {
+                                  setSelectedDay(d.id);
+                                  chooseStage(part);
+                                  document
+                                    .getElementById('exercise-picker')
+                                    ?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+                                }}
+                              >
+                                <Plus size={16} />
+                                افزودن حرکت
+                              </Button>
+                            </div>
+                            <DndContext
+                              id={`day-${d.id}-${part}`}
+                              sensors={sensors}
+                              collisionDetection={closestCenter}
+                              onDragEnd={({ active, over }) => {
+                                if (over && active.id !== over.id)
+                                  move(
+                                    items.findIndex((i) => i.id === active.id),
+                                    items.findIndex((i) => i.id === over.id),
+                                  );
+                              }}
+                            >
+                              <SortableContext
+                                items={items.map((i) => i.id)}
+                                strategy={verticalListSortingStrategy}
+                              >
+                                {items.map((item, itemIndex) => (
+                                  <SortableItem key={item.id} id={item.id}>
+                                    {(handle) => (
+                                      <>
+                                        <div className="item-heading">
+                                          {handle}
+                                          <b>{item.nameSnapshot}</b>
+                                          <Button
+                                            type="button"
+                                            variant="ghost"
+                                            size="icon"
+                                            aria-label="انتقال به بالا"
+                                            disabled={itemIndex === 0}
+                                            onClick={() => move(itemIndex, itemIndex - 1)}
+                                          >
+                                            <ArrowUp size={16} />
+                                          </Button>
+                                          <Button
+                                            type="button"
+                                            variant="ghost"
+                                            size="icon"
+                                            aria-label="انتقال به پایین"
+                                            disabled={itemIndex === items.length - 1}
+                                            onClick={() => move(itemIndex, itemIndex + 1)}
+                                          >
+                                            <ArrowDown size={16} />
+                                          </Button>
+                                          <Button
+                                            type="button"
+                                            variant="ghost"
+                                            size="icon"
+                                            aria-label="حذف حرکت"
+                                            onClick={() =>
+                                              dayUpdate(d.id, {
+                                                [keyName]: items.filter((i) => i.id !== item.id),
+                                              })
+                                            }
+                                          >
+                                            <Trash2 size={16} />
+                                          </Button>
+                                        </div>
+                                        <div className="item-fields">
+                                          {(
+                                            [
+                                              'sets',
+                                              'reps',
+                                              'weight',
+                                              'restSec',
+                                              'tempo',
+                                              'note',
+                                            ] as const
+                                          ).map((key) => (
+                                            <Field
+                                              key={key}
+                                              name={`${item.id}-${key}`}
+                                              label={
+                                                {
+                                                  sets: 'ست',
+                                                  reps: part === 'main' ? 'تکرار' : 'تکرار یا مدت',
+                                                  weight: 'وزنه',
+                                                  restSec: 'استراحت (ثانیه)',
+                                                  tempo: 'تمپو',
+                                                  note: 'توضیح',
+                                                }[key]
+                                              }
+                                              type={
+                                                key === 'sets' || key === 'restSec'
+                                                  ? 'number'
+                                                  : 'text'
+                                              }
+                                              min={key === 'sets' ? 1 : 0}
+                                              max={key === 'sets' ? 30 : 1800}
+                                              maxLength={
+                                                key === 'note' ? 1000 : key === 'tempo' ? 40 : 80
+                                              }
+                                              value={item[key]}
+                                              required={['sets', 'reps', 'restSec'].includes(key)}
+                                              onChange={(e) =>
+                                                dayUpdate(d.id, {
+                                                  [keyName]: items.map((i) =>
+                                                    i.id === item.id
+                                                      ? {
+                                                          ...i,
+                                                          [key]:
+                                                            key === 'sets' || key === 'restSec'
+                                                              ? e.target.valueAsNumber
+                                                              : e.target.value,
+                                                        }
+                                                      : i,
+                                                  ),
+                                                })
+                                              }
+                                            />
+                                          ))}
+                                        </div>
+                                      </>
+                                    )}
+                                  </SortableItem>
+                                ))}
+                              </SortableContext>
+                            </DndContext>
+                            {part === 'main' && (
+                              <WodEditor
+                                blocks={d.blocks}
+                                onChange={(blocks) => dayUpdate(d.id, { blocks })}
+                              />
+                            )}
+                          </section>
+                        );
+                      })}
                     </>
                   )}
                 </section>
@@ -674,16 +729,43 @@ function Builder({ initial, csrfToken }: { initial: Program; csrfToken: string }
           </ValidatedForm>
           <aside className="card exercise-picker" id="exercise-picker">
             <span className="eyebrow">بانک حرکات</span>
-            <h2>حرکت بعدی</h2>
-            <p className="muted">
-              افزودن به:{' '}
-              {draft.days.find((d) => d.id === selectedDay)?.title || 'یک روز انتخاب کنید'}
-            </p>
+            <h2>{destination?.title || 'یک روز تمرین انتخاب کنید'}</h2>
+            <SelectField
+              label="افزودن به بخش"
+              value={stage}
+              onChange={(e) => chooseStage(e.target.value as Stage)}
+            >
+              {stageKeys.map((k) => (
+                <option key={k} value={k}>
+                  {stageLabels[k]}
+                </option>
+              ))}
+            </SelectField>
             <Field
               label="جست‌وجو در بانک"
+              placeholder="نام، عضله یا وسیله"
               value={q}
               maxLength={80}
-              onChange={(e) => setQ(e.target.value)}
+              onChange={(e) => {
+                setPage(1);
+                setQ(e.target.value);
+              }}
+            />
+            <label className="check-field">
+              <input
+                type="checkbox"
+                checked={suggested}
+                onChange={(e) => {
+                  setPage(1);
+                  setSuggested(e.target.checked);
+                }}
+              />
+              فقط پیشنهادهای {stageLabels[stage]}
+            </label>
+            <Pagination
+              list={{ go: setPage }}
+              data={exercises.data}
+              busy={exercises.loading || term !== q.trim()}
             />
             {!exercises.data ? (
               <LoadState error={exercises.error} reload={exercises.reload} />
@@ -696,24 +778,23 @@ function Builder({ initial, csrfToken }: { initial: Program; csrfToken: string }
                   disabled={
                     Boolean(action) ||
                     term !== q.trim() ||
-                    !draft.days.some(
-                      (d) => d.id === selectedDay && !d.isRest && d.items.length < 40,
-                    )
+                    !destination ||
+                    (destination[field]?.length ?? 0) >= stageLimit[stage]
                   }
                   onClick={() => {
-                    const day = draft.days.find((d) => d.id === selectedDay);
-                    if (!day || day.isRest) return;
-                    dayUpdate(day.id, {
-                      items: [
-                        ...day.items,
+                    if (!destination) return;
+                    dayUpdate(destination.id, {
+                      [field]: [
+                        ...(destination[field] ?? []),
                         {
                           id: crypto.randomUUID(),
                           exerciseId: ex.id,
                           nameSnapshot: ex.nameFa,
-                          sets: 3,
-                          reps: '12',
+                          sets: stage === 'main' ? 3 : 1,
+                          reps:
+                            stage === 'main' ? '12' : stage === 'warmup' ? '۳۰ ثانیه' : '۲۰ ثانیه',
                           weight: '',
-                          restSec: 60,
+                          restSec: stage === 'main' ? 60 : 0,
                           tempo: '',
                           note: '',
                           mediaIds: ex.mediaIds,
@@ -723,11 +804,13 @@ function Builder({ initial, csrfToken }: { initial: Program; csrfToken: string }
                   }}
                 >
                   <b>{ex.nameFa}</b>
-                  <small>{ex.primaryMuscle} · افزودن +</small>
+                  <small>
+                    {[ex.primaryMuscle, ex.equipment].filter(Boolean).join(' · ')} · افزودن +
+                  </small>
                 </button>
               ))
             ) : (
-              <p>حرکتی پیدا نشد؛ ابتدا در بانک حرکات ثبت کنید.</p>
+              <p>حرکتی پیدا نشد. جست‌وجو یا فیلتر پیشنهادها را تغییر دهید.</p>
             )}
           </aside>
         </div>

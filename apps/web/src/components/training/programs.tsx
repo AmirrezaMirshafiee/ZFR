@@ -19,7 +19,9 @@ export const emptyDay = (): TrainingDay => ({
   date: null,
   isRest: false,
   note: '',
+  warmup: [],
   items: [],
+  cooldown: [],
   blocks: [],
 });
 export function Programs({ csrfToken }: { csrfToken: string }) {

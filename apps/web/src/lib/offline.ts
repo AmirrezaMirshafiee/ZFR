@@ -1,5 +1,6 @@
 import {
   formatPersianDate,
+  sessionParts,
   wodLabels,
   wodSummary,
   type TrainingDay,
@@ -62,16 +63,23 @@ export async function saveWorkout(v: ProgramVersion) {
     caption: d.date ? formatPersianDate(d.date) : '',
     rest: d.isRest,
     note: d.note,
-    lines: [
-      ...rows(d.items),
-      ...(d.blocks ?? []).flatMap((b) =>
-        [
-          wodLabels[b.format] + ' · ' + b.title + ' · ' + wodSummary(b),
-          b.note,
-          ...rows(b.items),
-        ].filter(Boolean),
-      ),
-    ],
+    lines: sessionParts(d).flatMap(({ title, items, block }) =>
+      [
+        ...(block
+          ? [
+              [
+                wodLabels[block.format],
+                title !== wodLabels[block.format] && title,
+                wodSummary(block),
+              ]
+                .filter(Boolean)
+                .join(' · '),
+              block.note,
+            ]
+          : [title]),
+        ...rows(items),
+      ].filter(Boolean),
+    ),
   }));
   localStorage.setItem(
     key,

@@ -5,10 +5,16 @@ const trainingDate = dateOnlySchema.refine(
   'تاریخ خارج از محدوده تقویم است.',
 );
 const text = (max: number) => z.string().trim().max(max);
+export const stageLabels = { warmup: 'گرم‌کردن', main: 'تمرین اصلی', cooldown: 'سردکردن' } as const;
+export type Stage = keyof typeof stageLabels;
+export const stageKeys = ['warmup', 'main', 'cooldown'] as const;
+export const stageField = { warmup: 'warmup', main: 'items', cooldown: 'cooldown' } as const;
+export const stageLimit = { warmup: 20, main: 40, cooldown: 20 } as const;
 export const exerciseSchema = z
   .object({
     nameFa: text(120).min(2),
     nameEn: text(120).default(''),
+    purpose: z.enum(stageKeys).default('main'),
     primaryMuscle: text(80).min(1),
     equipment: text(120).default(''),
     difficulty: z.enum(['beginner', 'intermediate', 'advanced']).default('beginner'),
@@ -132,12 +138,15 @@ export const daySchema = z
     isRest: z.boolean().default(false),
     date: trainingDate.nullable().default(null),
     note: text(2000).default(''),
-    items: z.array(itemSchema).max(40),
+    warmup: z.array(itemSchema).max(stageLimit.warmup).default([]),
+    items: z.array(itemSchema).max(stageLimit.main),
+    cooldown: z.array(itemSchema).max(stageLimit.cooldown).default([]),
     blocks: z.array(wodBlockSchema).max(12).default([]),
   })
   .strict()
   .refine(
-    (d) => !d.isRest || (d.items.length === 0 && d.blocks.length === 0),
+    (d) =>
+      !d.isRest || (!d.warmup.length && !d.items.length && !d.blocks.length && !d.cooldown.length),
     'روز استراحت نباید حرکت داشته باشد.',
   );
 export const daysSchema = z
@@ -147,15 +156,10 @@ export const daysSchema = z
   .superRefine((days, ctx) => {
     const ids = days.flatMap((d) => [
       d.id,
-      ...d.items.map((i) => i.id),
-      ...d.blocks.flatMap((b) => [b.id, ...b.items.map((i) => i.id)]),
+      ...trainingItems(d).map((i) => i.id),
+      ...d.blocks.map((b) => b.id),
     ]);
-    if (
-      days.reduce(
-        (n, d) => n + d.items.length + d.blocks.reduce((v, b) => v + b.items.length, 0),
-        0,
-      ) > 300
-    )
+    if (days.reduce((n, d) => n + trainingItems(d).length, 0) > 300)
       ctx.addIssue({ code: 'custom', message: 'هر برنامه حداکثر ۳۰۰ حرکت دارد.' });
     if (new Set(ids).size !== ids.length)
       ctx.addIssue({ code: 'custom', message: 'شناسه روز و حرکت تکراری است.' });
@@ -201,8 +205,23 @@ export type ProgramVersion = {
   status: string;
 };
 
-export function trainingItems(day: { items: z.infer<typeof itemSchema>[]; blocks?: WodBlock[] }) {
-  return [...day.items, ...(day.blocks ?? []).flatMap((b) => b.items)];
+// Published snapshots from before session stages and WODs may omit these fields.
+type Session = Pick<TrainingDay, 'items'> &
+  Partial<Pick<TrainingDay, 'warmup' | 'cooldown' | 'blocks'>>;
+export function sessionParts(day: Session) {
+  const parts: { key: string; title: string; items: TrainingDay['items']; block?: WodBlock }[] = [];
+  for (const stage of stageKeys) {
+    const items = day[stageField[stage]];
+    if (items?.length) parts.push({ key: stage, title: stageLabels[stage], items });
+    if (stage === 'main') {
+      for (const block of day.blocks ?? [])
+        parts.push({ key: 'wod-' + block.id, title: block.title, items: block.items, block });
+    }
+  }
+  return parts;
+}
+export function trainingItems(day: Session) {
+  return sessionParts(day).flatMap((part) => part.items);
 }
 export function canPublishDays(days: TrainingDay[]) {
   return (
@@ -214,7 +233,9 @@ export function cloneTrainingDays(days: TrainingDay[], newId: () => string): Tra
   return days.map((d) => ({
     ...d,
     id: newId(),
+    warmup: (d.warmup ?? []).map((i) => ({ ...i, id: newId() })),
     items: d.items.map((i) => ({ ...i, id: newId() })),
+    cooldown: (d.cooldown ?? []).map((i) => ({ ...i, id: newId() })),
     blocks: (d.blocks ?? []).map((b) => ({
       ...b,
       id: newId(),

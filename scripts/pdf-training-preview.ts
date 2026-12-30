@@ -1,6 +1,16 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import { renderProgramPdf } from '../apps/api/src/modules/training/pdf';
+import { exerciseCatalog } from '../apps/api/src/modules/training/catalog';
 import { programSchema } from '@zfr/shared';
+const catalog = exerciseCatalog();
+const guides = Object.fromEntries(
+  catalog.map((entry, i) => [String(i + 1).padStart(24, '0'), entry]),
+);
+function movement(name: string, id: string, reps: string) {
+  const found = Object.entries(guides).find(([, e]) => e.nameFa === name);
+  if (!found) throw Error('Missing sample exercise ' + name);
+  return { id, exerciseId: found[0], nameSnapshot: name, sets: 1, reps, restSec: 0 };
+}
 const snapshot = programSchema.parse({
   studentId: '000000000000000000000001',
   title: 'نمونه بررسی برنامه تمرینی',
@@ -13,6 +23,8 @@ const snapshot = programSchema.parse({
     date: null,
     isRest: false,
     note: 'به فرم صحیح اجرا و توضیحات مربی توجه کنید.',
+    warmup: [movement('راه رفتن درجا', 'warm' + day, '۱ دقیقه')],
+    cooldown: [movement('کشش پروانه داخل ران', 'cool' + day, '۲۰ ثانیه')],
     blocks:
       day === 1
         ? [
@@ -41,18 +53,19 @@ const snapshot = programSchema.parse({
           }))
         : [],
     items: Array.from({ length: 6 }, (_, i) => ({
-      id: `item${day}-${i}`,
-      exerciseId: null,
-      nameSnapshot: [
-        'اسکوات با هالتر',
-        'پرس سینه با دمبل',
-        'زیربغل سیم‌کش',
-        'پرس سرشانه',
-        'جلو بازو',
-        'پلانک',
-      ][i],
+      ...movement(
+        [
+          'اسکوات هالتر از پشت',
+          'پرس سینه دمبل',
+          'لت سیم‌کش دست باز',
+          'پرس سرشانه دمبل نشسته',
+          'جلو بازو هالتر',
+          'پلانک ساعد',
+        ][i]!,
+        `item${day}-${i}`,
+        '۱۰ تا ۱۲',
+      ),
       sets: 3,
-      reps: '۱۰ تا ۱۲',
       restSec: 60,
       weight: 'طبق توان',
       tempo: '2–1–2',
@@ -66,6 +79,7 @@ await writeFile(
   'output/pdf/training-preview.pdf',
   await renderProgramPdf({
     snapshot,
+    guides,
     number: 1,
     studentName: 'شاگرد نمونه',
     coachName: 'ارسلان ظفر',

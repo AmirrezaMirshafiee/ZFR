@@ -2,7 +2,8 @@
 import { useCommand } from '@/store/commands';
 import { useState, type FormEvent } from 'react';
 import { toast } from 'sonner';
-import { exerciseSchema, type Exercise } from '@zfr/shared';
+import { PlayCircle } from 'lucide-react';
+import { exerciseSchema, stageLabels, type Exercise } from '@zfr/shared';
 import { Field, SelectField, TextAreaField } from '../ui/field';
 import { Button } from '../ui/button';
 import { ValidatedForm } from '../ui/form';
@@ -15,7 +16,13 @@ import { LoadState, messageOf, FileLink } from './common';
 export function ExerciseBank({ csrfToken }: { csrfToken: string }) {
   const [locked, setLocked] = useState(false);
   const [editing, setEditing] = useState<Exercise | null | undefined>(undefined);
-  const list = useList('exercises', { muscle: '', difficulty: 'all' });
+  const list = useList('exercises', {
+    sort: 'name',
+    muscle: '',
+    equipment: '',
+    purpose: 'all',
+    difficulty: 'all',
+  });
   const { data, error, reload, loading } = resource(panelApi.useExercisesQuery(list.params));
   return (
     <>
@@ -23,7 +30,9 @@ export function ExerciseBank({ csrfToken }: { csrfToken: string }) {
         <div>
           <span className="eyebrow">کتابخانه تمرین</span>
           <h1>بانک حرکات</h1>
-          <p className="muted">حرکت‌ها، روش اجرا و رسانه‌های تیم ظفر</p>
+          <p className="muted">
+            {data && data.total.toLocaleString('fa-IR') + ' حرکت · '}روش اجرا و رسانه‌های تیم ظفر
+          </p>
         </div>
         <Button variant="accent" onClick={() => setEditing(null)}>
           حرکت تازه
@@ -36,6 +45,8 @@ export function ExerciseBank({ csrfToken }: { csrfToken: string }) {
         placeholder="نام حرکت یا وسیله…"
         alphabetical
         filters={[
+          { name: 'purpose', label: 'بخش تمرین', options: { all: 'همه بخش‌ها', ...stageLabels } },
+          { name: 'equipment', label: 'وسیله', placeholder: 'مثلاً دمبل' },
           { name: 'muscle', label: 'عضله هدف', placeholder: 'مثلاً سینه' },
           {
             name: 'difficulty',
@@ -60,6 +71,10 @@ export function ExerciseBank({ csrfToken }: { csrfToken: string }) {
                   <span className="badge blue">{ex.primaryMuscle}</span>
                   <small>{ex.equipment || 'بدون وسیله'}</small>
                 </div>
+                <div className="exercise-purpose">
+                  {stageLabels[ex.purpose ?? 'main']} ·{' '}
+                  {{ beginner: 'مبتدی', intermediate: 'متوسط', advanced: 'پیشرفته' }[ex.difficulty]}
+                </div>
                 <h2>{ex.nameFa}</h2>
                 <p dir="ltr" className="muted">
                   {ex.nameEn}
@@ -68,7 +83,20 @@ export function ExerciseBank({ csrfToken }: { csrfToken: string }) {
                   {ex.instructions || 'توضیح اجرا ثبت نشده است.'}
                 </p>
                 <div className="form-actions">
-                  <Button variant="secondary" onClick={() => setEditing(ex)}>
+                  {ex.videoUrl?.startsWith('https://') && (
+                    <Button asChild size="small" variant="accent">
+                      <a
+                        href={ex.videoUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        aria-label={'ویدئوی ' + ex.nameFa}
+                      >
+                        <PlayCircle size={16} />
+                        ویدئو
+                      </a>
+                    </Button>
+                  )}
+                  <Button size="small" variant="secondary" onClick={() => setEditing(ex)}>
                     مشاهده و ویرایش
                   </Button>
                 </div>
@@ -77,7 +105,9 @@ export function ExerciseBank({ csrfToken }: { csrfToken: string }) {
           </div>
           {!data.items.length && (
             <EmptyState title="حرکتی پیدا نشد">
-              با ثبت حرکت تازه، کتابخانه تمرین را بسازید.
+              {list.filtered
+                ? 'فیلترها را تغییر دهید یا جست‌وجوی کوتاه‌تری وارد کنید.'
+                : 'با ثبت حرکت تازه، کتابخانه تمرین را بسازید.'}
             </EmptyState>
           )}
           <Pagination list={list} data={data} busy={loading} />
@@ -172,6 +202,13 @@ function ExerciseEditor({
             maxLength={80}
           />
           <Field name="equipment" label="وسیله" defaultValue={value?.equipment} maxLength={120} />
+          <SelectField name="purpose" label="بخش پیشنهادی" defaultValue={value?.purpose || 'main'}>
+            {Object.entries(stageLabels).map(([v, label]) => (
+              <option key={v} value={v}>
+                {label}
+              </option>
+            ))}
+          </SelectField>
           <SelectField name="difficulty" label="سطح" defaultValue={value?.difficulty || 'beginner'}>
             <option value="beginner">مبتدی</option>
             <option value="intermediate">متوسط</option>

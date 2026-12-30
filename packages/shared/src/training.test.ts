@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { programSchema, wodBlockSchema, cloneTrainingDays, trainingItems } from './training';
+import {
+  sessionParts,
+  programSchema,
+  wodBlockSchema,
+  cloneTrainingDays,
+  trainingItems,
+} from './training';
 const item = {
   id: 'move',
   exerciseId: null,
@@ -84,4 +90,53 @@ describe('mixed WOD validation', () => {
 it('rejects program dates outside the supported Jalali picker range', () => {
   expect(programSchema.safeParse({ ...program, startDate: '0001-01-01' }).success).toBe(false);
   expect(programSchema.safeParse({ ...program, endDate: '9999-12-31' }).success).toBe(false);
+});
+
+describe('optional session stages', () => {
+  const day = {
+    ...program.days[0],
+    warmup: [{ ...item, id: 'warm' }],
+    items: [{ ...item, id: 'main' }],
+    blocks: [{ ...base, ...formats[0] }],
+    cooldown: [{ ...item, id: 'cool' }],
+  };
+  const parse = (d: object) => programSchema.safeParse({ ...program, days: [d] }).success;
+  it('orders the WOD before stretching, and gives cloned items fresh IDs', () => {
+    const parsed = programSchema.parse({ ...program, days: [day] }).days[0]!;
+    expect(sessionParts(parsed).map((x) => x.title)).toEqual([
+      'گرم‌کردن',
+      'تمرین اصلی',
+      'بخش تمرین',
+      'سردکردن',
+    ]);
+    expect(trainingItems(parsed).map((x) => x.id)).toEqual(['warm', 'main', 'move', 'cool']);
+    let id = 0;
+    const copy = cloneTrainingDays([parsed], () => String(++id))[0]!;
+    expect(trainingItems(copy).every((x) => /^\d+$/.test(x.id))).toBe(true);
+    expect(sessionParts({ items: day.items }).map((p) => p.key)).toEqual(['main']);
+    expect(programSchema.parse(program).days[0]).toMatchObject({ warmup: [], cooldown: [] });
+  });
+  it.each(['warmup', 'cooldown'])(
+    'checks %s on rest days, across IDs and at size limits',
+    (key) => {
+      expect(parse({ ...program.days[0], isRest: true, [key]: [item] })).toBe(false);
+      expect(parse({ ...day, [key]: [item] })).toBe(false);
+      expect(parse({ ...day, [key]: [{ ...item, id: 'aux', reps: ' ' }] })).toBe(false);
+      expect(
+        parse({
+          ...day,
+          [key]: Array.from({ length: 21 }, (_, i) => ({ ...item, id: 'aux' + i })),
+        }),
+      ).toBe(false);
+    },
+  );
+  it('counts all session stages against the 300 movement limit', () => {
+    const days = Array.from({ length: 16 }, (_, i) => ({
+      ...program.days[0],
+      id: 'day' + i,
+      warmup: Array.from({ length: 20 }, (_, j) => ({ ...item, id: i + '-' + j })),
+    }));
+    expect(programSchema.safeParse({ ...program, days: days.slice(0, 15) }).success).toBe(true);
+    expect(programSchema.safeParse({ ...program, days }).success).toBe(false);
+  });
 });

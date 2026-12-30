@@ -52,7 +52,7 @@ test('payment receipt unlocks a published PDF only after coach approval', async 
     });
   };
   try {
-    await login(page, '09120000005');
+    await login(page, '09120000001');
     await page.goto('/coach/payments');
     await page.getByRole('button', { name: 'کارت و شهریه', exact: true }).click();
     const d = page.getByRole('dialog');

@@ -1,7 +1,13 @@
 'use client';
 import { useState, useEffect, type ReactNode } from 'react';
 import { toast } from 'sonner';
-import { formatPersianDate, wodLabels, wodSummary, type ProgramInput } from '@zfr/shared';
+import {
+  sessionParts,
+  formatPersianDate,
+  wodLabels,
+  wodSummary,
+  type ProgramInput,
+} from '@zfr/shared';
 import { panelApi, resource } from '@/store/data';
 import { api } from '@/lib/api';
 import { JalaliDateField } from '../ui/jalali-date-field';
@@ -132,58 +138,64 @@ export function ProgramPreview({ program }: { program: ProgramInput }) {
           <p>{d.note}</p>
           {d.isRest ? (
             <p className="badge blue">روز استراحت</p>
-          ) : d.items.length ? (
-            <div className="table-scroll">
-              <table className="training-table">
-                <thead>
-                  <tr>
-                    <th>حرکت</th>
-                    <th>ست × تکرار</th>
-                    <th>وزنه</th>
-                    <th>استراحت</th>
-                    <th>تمپو / توضیح</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {d.items.map((i) => (
-                    <tr key={i.id}>
-                      <td>
-                        {i.nameSnapshot}
+          ) : (
+            sessionParts(d).map(({ key, title, items, block: b }) =>
+              b ? (
+                <section className="wod-block" key={key}>
+                  <h4>
+                    {b.title !== wodLabels[b.format] && b.title + ' · '}
+                    <span dir="ltr">{wodLabels[b.format]}</span>
+                  </h4>
+                  <p>{wodSummary(b)}</p>
+                  <p>{b.note}</p>
+                  <ol>
+                    {b.items.map((i) => (
+                      <li key={i.id}>
+                        <b>{i.nameSnapshot}</b> — {i.reps} {i.weight && `· ${i.weight}`}{' '}
+                        {i.note && `· ${i.note}`}
                         <MediaLinks ids={i.mediaIds} />
-                      </td>
-                      <td>
-                        {i.sets} × {i.reps}
-                      </td>
-                      <td>{i.weight || '—'}</td>
-                      <td>{i.restSec} ثانیه</td>
-                      <td>
-                        {i.tempo} {i.note}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          ) : null}
-          {!d.isRest &&
-            (d.blocks ?? []).map((b) => (
-              <section className="wod-block" key={b.id}>
-                <h4>
-                  {b.title} · <span dir="ltr">{wodLabels[b.format]}</span>
-                </h4>
-                <p>{wodSummary(b)}</p>
-                <p>{b.note}</p>
-                <ol>
-                  {b.items.map((i) => (
-                    <li key={i.id}>
-                      <b>{i.nameSnapshot}</b> — {i.reps} {i.weight && `· ${i.weight}`}{' '}
-                      {i.note && `· ${i.note}`}
-                      <MediaLinks ids={i.mediaIds} />
-                    </li>
-                  ))}
-                </ol>
-              </section>
-            ))}
+                      </li>
+                    ))}
+                  </ol>
+                </section>
+              ) : (
+                <section key={key} className="session-stage">
+                  <h4>{title}</h4>
+                  <div className="table-scroll">
+                    <table className="training-table">
+                      <thead>
+                        <tr>
+                          <th>حرکت</th>
+                          <th>ست × تکرار</th>
+                          <th>وزنه</th>
+                          <th>استراحت</th>
+                          <th>تمپو / توضیح</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {items.map((i) => (
+                          <tr key={i.id}>
+                            <td>
+                              {i.nameSnapshot}
+                              <MediaLinks ids={i.mediaIds} />
+                            </td>
+                            <td>
+                              {i.sets} × {i.reps}
+                            </td>
+                            <td>{i.weight || '—'}</td>
+                            <td>{i.restSec} ثانیه</td>
+                            <td>
+                              {i.tempo} {i.note}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </section>
+              ),
+            )
+          )}
         </section>
       ))}
     </div>
