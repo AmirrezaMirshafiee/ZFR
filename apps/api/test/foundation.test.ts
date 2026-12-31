@@ -1934,6 +1934,37 @@ describe('phase 5 payments and membership', () => {
     expect((await Delivery.findOne())?.status).toBe('pending');
     expect((await f.info()).body.status).toBe('active');
   });
+  it('announces a locked program exactly once when renewal grants access after the publication job ran', async () => {
+    const f = await setup();
+    const version = await Version.create({
+      assignmentId: new mongoose.Types.ObjectId(),
+      studentId: f.id,
+      number: 2,
+      snapshot: { startDate: tehranDate(), endDate: addDays(tehranDate(), 14), days: [] },
+    });
+    const job = () =>
+      trainingJobs(storage).handle('training.published', { versionId: String(version._id) });
+    const notices = () =>
+      Notification.countDocuments({
+        userId: f.student._id,
+        versionId: version._id,
+        type: 'program.published',
+      });
+    await job();
+    expect(await notices()).toBe(0);
+    const first = await f.receipt();
+    await f
+      .post('/payments/' + first.body.id + '/reject', { reason: 'تصویر واضح نیست' })
+      .expect(200);
+    expect(await notices()).toBe(0);
+    const second = await f.receipt();
+    await f.post('/payments/' + second.body.id + '/approve').expect(200);
+    expect(await notices()).toBe(1);
+    await job();
+    expect(await notices()).toBe(1);
+    expect(await Outbox.countDocuments({ event: 'sms.notification' })).toBe(2);
+    expect(await AccessGrant.countDocuments({ versionId: version._id })).toBe(1);
+  });
   it('requires reasons and keeps partial payments locked until a single exception is recorded', async () => {
     const f = await setup();
     const p = await f.receipt(500000),

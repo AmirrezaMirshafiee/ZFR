@@ -101,13 +101,7 @@ export function PanelShell({
       {!student && (
         <aside className="sidebar">
           <Link href="/coach" className="sidebar-brand">
-            <Image
-              src="/images/logo-white.png"
-              alt="تیم ظفر"
-              width={78}
-              height={52}
-              className="brand-logo"
-            />
+            <Image src="/icon.svg" alt="تیم ظفر" width={52} height={52} className="brand-logo" />
             <span>پنل مربی</span>
           </Link>
           <div className="sidebar-divider" />
@@ -151,15 +145,18 @@ export function PanelShell({
               </div>
             )}
             {student ? (
-              <Image
-                src="/images/logo-black.png"
-                alt="تیم ظفر"
-                width={66}
-                height={44}
-                className="brand-logo"
-              />
+              <Image src="/icon.svg" alt="تیم ظفر" width={44} height={44} className="brand-logo" />
             ) : (
-              <span className="muted">تیم ظفر · ارسلان ظفر</span>
+              <>
+                <Image
+                  src="/icon.svg"
+                  alt="تیم ظفر"
+                  width={38}
+                  height={38}
+                  className="brand-logo mobile-only"
+                />
+                <span className="muted">تیم ظفر · ارسلان ظفر</span>
+              </>
             )}
           </div>
           <div className="topbar-actions">

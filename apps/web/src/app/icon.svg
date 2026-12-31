@@ -1,1 +1,9 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 192"><rect width="192" height="192" rx="48" fill="#0d1217"/><path d="M38 129h116" stroke="#ff7e39" stroke-width="12" stroke-linecap="round"/><text x="96" y="110" fill="white" text-anchor="middle" font-family="Arial,sans-serif" font-size="58" font-weight="900">ZFR</text></svg>
+<svg xmlns="http://www.w3.org/2000/svg" width="330" height="330" viewBox="70 16 330 330">
+  <title>تیم ظفر</title>
+  <circle cx="235" cy="181" r="164.5" fill="#000"/>
+  <g fill="#fff" fill-rule="evenodd">
+    <path d="M199 108.5 171 136.5Q153.5 154 147.5 179H170L177 164V188H145.5Q142 229 171 261.5L199 289.5V219.5H177V234L168 210H199Z"/>
+    <path d="M235 72 208.5 98.5V299.5L230.5 321.5V210H262V188H230.5V107.5L235.25 102.75 240 107.5V179H262V99Z"/>
+    <path d="M271.5 108.5 299.5 136.5Q322 159 325 191.5L316 200.5 325.5 210Q321.5 237 303 258V219L293.5 209.5V267.5L271.5 289.5ZM293.5 164V188L301 180.5Z"/>
+  </g>
+</svg>

@@ -1,6 +1,6 @@
 // Only public, immutable fallback resources are cached. Never cache requests from the panel.
-const CACHE = 'zfr-public-v2';
-const shell = ['/offline.html', '/offline-workout.js', '/fonts/estedad.woff2'];
+const CACHE = 'zfr-public-v3';
+const shell = ['/icon.svg', '/offline.html', '/offline-workout.js', '/fonts/estedad.woff2'];
 self.addEventListener('install', (event) => {
   event.waitUntil(
     caches

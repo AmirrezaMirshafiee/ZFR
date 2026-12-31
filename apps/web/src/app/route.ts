@@ -1,6 +1,5 @@
 import type { NextRequest } from 'next/server';
 import { readTheme, themeCookie } from '@/lib/theme';
-import { getImageProps } from 'next/image';
 import { siteUrl, siteDescription } from '@/lib/site';
 
 // The public page uses native links and disclosure elements. Keep the panel's
@@ -11,12 +10,6 @@ const escapeAttribute = (value: string) =>
     .replaceAll('"', '&quot;')
     .replaceAll('<', '&lt;')
     .replaceAll('>', '&gt;');
-const { props: logo } = getImageProps({
-  src: '/images/logo-black.png',
-  width: 90,
-  height: 60,
-  alt: 'لوگوی تیم ظفر',
-});
 const title = 'تیم ظفر | برنامه تمرینی و کراس‌فیت با ارسلان ظفر';
 const homeFont = '/fonts/estedad-home.woff2';
 export function GET(request: NextRequest) {
@@ -60,6 +53,7 @@ export function GET(request: NextRequest) {
   <meta name="description" content="${description}">
   <meta name="robots" content="index, follow">
   <link rel="canonical" href="${origin}/">
+  <link rel="apple-touch-icon" href="/apple-icon.png">
   <link rel="icon" href="/icon.svg" type="image/svg+xml">
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="preload" href="${homeFont}" as="font" type="font/woff2" crossorigin fetchpriority="high">
@@ -83,7 +77,7 @@ export function GET(request: NextRequest) {
     <div class="public-site">
       <header class="public-header">
         <a href="/" aria-label="تیم ظفر، صفحه اصلی">
-          <img src="${escapeAttribute(logo.src)}" srcset="${escapeAttribute(logo.srcSet!)}" alt="لوگوی تیم ظفر" width="90" height="60">
+          <img src="/icon.svg" alt="لوگوی تیم ظفر" width="60" height="60">
         </a>
         <nav aria-label="منوی سایت">
           <a href="#training">شیوه تمرین</a>

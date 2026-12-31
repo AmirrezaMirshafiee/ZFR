@@ -296,6 +296,11 @@
 .bill-form .form-error {
   margin: 0;
 }
+.receipt-decision {
+  display: grid;
+  gap: 4px;
+  overflow-wrap: anywhere;
+}
 .bill-form .verify-transfer {
   cursor: pointer;
   min-height: 44px;

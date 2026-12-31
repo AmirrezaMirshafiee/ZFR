@@ -355,6 +355,7 @@
     margin-block: 12px;
   }
   .sidebar-brand .brand-logo {
+    width: 42px;
     height: 42px;
   }
   .sidebar-bottom {

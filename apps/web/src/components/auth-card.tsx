@@ -26,9 +26,9 @@ export function AuthCard({
         <div className="auth-shade" />
         <div className="visual-brand">
           <Image
-            src="/images/logo-white.png"
+            src="/icon.svg"
             alt="تیم ظفر"
-            width={108}
+            width={72}
             height={72}
             className="brand-logo"
           />
@@ -56,8 +56,8 @@ export function AuthCard({
       <section className="auth-content">
         <div className="auth-top">
           <Image
-            src="/images/logo-black.png"
-            width={72}
+            src="/icon.svg"
+            width={48}
             height={48}
             alt="تیم ظفر"
             className="brand-logo"

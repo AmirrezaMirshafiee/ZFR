@@ -6,7 +6,7 @@
     <meta name="robots" content="noindex,nofollow" />
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; font-src 'self'; base-uri 'none'; form-action 'none'"
+      content="default-src 'none'; img-src 'self'; script-src 'self'; style-src 'unsafe-inline'; font-src 'self'; base-uri 'none'; form-action 'none'"
     />
     <title>تمرین آفلاین | تیم ظفر</title>
     <style>
@@ -36,8 +36,9 @@
         justify-content: space-between;
         color: #ff934f;
       }
-      b {
-        font: 900 24px Arial;
+      header img {
+        border-radius: 50%;
+        box-shadow: 0 0 0 1px #ffffff52;
       }
       h1 {
         font-size: 26px;
@@ -89,7 +90,10 @@
   </head>
   <body>
     <main>
-      <header><strong>تیم ظفر · آفلاین</strong><b dir="ltr">ZFR</b></header>
+      <header>
+        <strong>تیم ظفر · آفلاین</strong
+        ><img src="/icon.svg" alt="تیم ظفر" width="48" height="48" />
+      </header>
       <h1>یک توقف کوتاه</h1>
       <p id="info">اتصال اینترنت را بررسی کنید و دوباره تلاش کنید.</p>
       <div id="sessions"></div>

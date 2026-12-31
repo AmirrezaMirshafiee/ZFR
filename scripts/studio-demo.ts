@@ -1,6 +1,7 @@
 // Disposable, loopback-only studio for manual acceptance. Never read a real DB URI,
 // OTP or storage credentials from the environment, even if a .env file is present.
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
+import sharp from 'sharp';
 import { MongoMemoryReplSet } from 'mongodb-memory-server';
 import mongoose from 'mongoose';
 import request from 'supertest';
@@ -12,6 +13,7 @@ import { dispatchNext } from '../apps/api/src/core/jobs/outbox.js';
 import { User } from '../apps/api/src/core/models.js';
 import { hashPassword } from '../apps/api/src/core/security.js';
 import { BillingPeriod, Settings } from '../apps/api/src/modules/billing/models.js';
+import { scheduleReminders } from '../apps/api/src/modules/billing/reminders.js';
 import type { FileStorage } from '../apps/api/src/modules/files/routes.js';
 import { Preference } from '../apps/api/src/modules/notifications/push.js';
 import { StudentProfile } from '../apps/api/src/modules/students/models.js';
@@ -66,29 +68,59 @@ try {
     mustChangePassword: false,
   });
   const students = await User.create(
-    ['نگار نمونه', 'آرمان نمونه', 'سام نمونه'].map((name, index) => ({
+    [
+      'نگار نمونه',
+      'آرمان نمونه',
+      'سام نمونه',
+      'لیلا نمونه',
+      'علی نمونه',
+      'سارا نمونه',
+      'کیان نمونه',
+      'مهسا نمونه',
+      'نازنین نمونه',
+      'امیر نمونه',
+    ].map((name, index) => ({
       role: 'student' as const,
-      mobile: '0912000000' + (index + 2),
+      mobile: '0912' + String(index + 2).padStart(7, '0'),
       name,
+      status: index === 9 ? ('inactive' as const) : ('active' as const),
       passwordHash,
       mustChangePassword: false,
     })),
   );
   await StudentProfile.create(
-    students.map((s) => ({
+    students.map((s, i) => ({
       userId: s._id,
       name: s.name,
       searchName: normalizeSearch(s.name!),
-      type: 'online' as const,
+      type: i % 2 ? ('in_person' as const) : ('online' as const),
+      feeOverride: i === 8 ? 0 : null,
     })),
   );
   await Preference.create(
     [coach, ...students].map((u) => ({ userId: u._id, sms: false, push: false })),
   );
-  await Settings.create({ key: 'billing', revision: 1, defaultFee: 15_000_000 });
+  const fee = 15_000_000;
+  await Settings.create({
+    key: 'billing',
+    revision: 1,
+    defaultFee: fee,
+    card: {
+      number: '4111111111111111',
+      holder: 'حساب آزمایشی',
+      bank: 'بانک نمایشی',
+      note: 'فقط برای آزمایش پنل است. پول واریز نکنید و فایل واقعی نفرستید.',
+    },
+  });
   await BillingPeriod.create(
     students.slice(0, 2).map((s) => ({ studentId: s._id, startDate: today, endDate })),
   );
+  await BillingPeriod.create({
+    studentId: students[4]!._id,
+    startDate: addDays(today, -28),
+    endDate: addDays(today, 1),
+  });
+  await scheduleReminders();
 
   // Publish through the same authenticated routes the coach uses.
   const agent = request.agent(app);
@@ -97,9 +129,9 @@ try {
     .set('Origin', config.APP_ORIGIN)
     .send({ mobile: coach.mobile, password })
     .expect(200);
-  const post = (route: string, body: object) =>
+  const coachPost = (route: string, body: object) =>
     agent
-      .post('/api/v1/programs' + route)
+      .post('/api/v1' + route)
       .set('Origin', config.APP_ORIGIN)
       .set('X-ZFR-CSRF', login.body.csrfToken)
       .send(body);
@@ -114,8 +146,8 @@ try {
       restSec,
     };
   };
-  const draft = await post('', {
-    studentId: String(students[0]!._id),
+  const post = (route: string, body: object) => coachPost('/programs' + route, body);
+  const sample = {
     title: 'آشنایی با جلسهٔ کامل',
     startDate: today,
     endDate,
@@ -151,10 +183,84 @@ try {
         ],
       },
     ],
+  };
+  async function publish(index: number, title = sample.title, start = today, end = endDate) {
+    const draft = await post('', {
+      ...sample,
+      title,
+      studentId: String(students[index]!._id),
+      startDate: start,
+      endDate: end,
+      days: sample.days.map((day) => ({ ...day, date: start })),
+    }).expect(201);
+    const next = '/' + draft.body.id;
+    const ready = await post(next + '/ready', { revision: draft.body.revision }).expect(200);
+    await post(next + '/publish', { revision: ready.body.revision }).expect(200);
+  }
+  await publish(0);
+  // Advance just this fixture from a granted program to an expired membership.
+  const old = await BillingPeriod.create({
+    studentId: students[3]!._id,
+    startDate: addDays(today, -30),
+    endDate: today,
+  });
+  await publish(3, 'دوره قبلی و فایل بایگانی', old.startDate, addDays(today, -1));
+  old.endDate = addDays(today, -1);
+  old.status = 'expired';
+  await old.save();
+  await publish(3, 'جلسه پس از تمدید');
+  await coachPost('/students/' + students[8]!._id + '/periods', {
+    kind: 'free',
+    requestId: randomUUID(),
+    months: 1,
+    reason: 'دورهٔ مهمان تیم ظفر',
   }).expect(201);
-  const next = '/' + draft.body.id;
-  const ready = await post(next + '/ready', { revision: draft.body.revision }).expect(200);
-  await post(next + '/publish', { revision: ready.body.revision }).expect(200);
+  // Route the sample receipts through the same file validation and review as a manual submission.
+  const image = await sharp(
+    Buffer.from(
+      '<svg xmlns="http://www.w3.org/2000/svg" width="560" height="190"><rect width="560" height="190" fill="#eef1f5"/><text x="280" y="104" text-anchor="middle" font-family="sans-serif" font-size="26">ZFR DEMO / NO PAYMENT</text></svg>',
+    ),
+  )
+    .png()
+    .toBuffer();
+  for (const index of [5, 6, 7]) {
+    const member = request.agent(app);
+    const auth = await member
+      .post('/api/v1/auth/login')
+      .set('Origin', config.APP_ORIGIN)
+      .send({ mobile: students[index]!.mobile, password })
+      .expect(200);
+    const send = (route: string) =>
+      member
+        .post('/api/v1' + route)
+        .set('Origin', config.APP_ORIGIN)
+        .set('X-ZFR-CSRF', auth.body.csrfToken);
+    const file = await send('/files')
+      .field('kind', 'receipt')
+      .attach('file', image, 'example.png')
+      .expect(201);
+    const receipt = await send('/me/payments')
+      .send({
+        amount: index === 7 ? fee / 2 : fee,
+        expectedFee: fee,
+        months: 1,
+        settingsRevision: 1,
+        receiptFileId: file.body.id,
+        paidAt: today,
+        trackingNo: '10000' + index,
+      })
+      .expect(201);
+    if (index === 6)
+      await coachPost('/payments/' + receipt.body.id + '/reject', {
+        reason: 'تصویر رسید خوانا نیست. لطفاً تصویر واضح‌تری بفرستید.',
+      }).expect(200);
+    if (index === 7)
+      await coachPost('/payments/' + receipt.body.id + '/partial', {
+        reason: 'نیمی از شهریه دریافت شد. برای تسویه با مربی هماهنگ کنید.',
+        exception: false,
+      }).expect(200);
+    await send('/auth/logout').send({}).expect(204);
+  }
 
   const jobs = trainingJobs(storage);
   let stop = false;

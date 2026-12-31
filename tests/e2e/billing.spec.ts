@@ -77,7 +77,7 @@ test('payment receipt unlocks a published PDF only after coach approval', async 
     const form = student.getByRole('dialog');
     const submit = form.getByRole('button', { name: 'ارسال برای مربی' });
     await expect(submit).toBeDisabled();
-    await form.locator('input[type=file]').setInputFiles({
+    const sample = {
       name: 'sample.png',
       mimeType: 'image/png',
       buffer: await sharp({
@@ -85,7 +85,8 @@ test('payment receipt unlocks a published PDF only after coach approval', async 
       })
         .png()
         .toBuffer(),
-    });
+    };
+    await form.locator('input[type=file]').setInputFiles(sample);
     await form.getByLabel('کد پیگیری').fill(mode === 'desktop' ? '۱۲۳۴۵۶' : '۶۵۴۳۲۱');
     await form.getByRole('button', { name: 'تاریخ واریز', exact: true }).click();
     await expect(student.getByRole('grid')).toBeVisible();
@@ -105,6 +106,45 @@ test('payment receipt unlocks a published PDF only after coach approval', async 
     await page.reload();
     await page.getByRole('button', { name: 'بررسی رسید', exact: true }).click();
     await expect(d.getByAltText('تصویر رسید واریز')).toBeVisible();
+    await d.getByLabel('نتیجه بررسی').selectOption('reject');
+    const reason = d.getByLabel('دلیل رد رسید');
+    const reject = d.getByRole('button', { name: 'ثبت رد رسید' });
+    await reject.click();
+    await expect(reason).toHaveAttribute('aria-invalid', 'true');
+    await reason.fill('لطفاً تصویر خوانای رسید را بفرستید.');
+    await reject.click();
+    await expect(d).toHaveCount(0);
+    await student.reload();
+    await expect(student.locator('.locked-plan')).toContainText('رسید رد شد');
+    await expect(student.locator('.archive-entry')).toHaveCount(0);
+    await student.getByRole('link', { name: 'بررسی دلیل رد' }).click();
+    await expect(student.getByText('لطفاً تصویر خوانای رسید را بفرستید.')).toBeVisible();
+    const decision = student.locator('.receipt-decision');
+    await expect(decision).toContainText('پیش از واریز مجدد');
+    await expect(student.locator('.transfer-card')).toBeVisible();
+    expect(
+      await decision.evaluate(
+        (el) =>
+          el.getBoundingClientRect().bottom <=
+          document.querySelector('.transfer-card')!.getBoundingClientRect().top,
+      ),
+    ).toBe(true);
+    const history = student.getByRole('search', { name: 'فیلتر پرداخت‌ها' });
+    await history.getByRole('searchbox').fill('000000000');
+    await history.getByRole('button', { name: 'اعمال فیلتر' }).click();
+    await expect(student.getByText('پرداختی پیدا نشد')).toBeVisible();
+    await expect(decision).toContainText('لطفاً تصویر خوانای رسید را بفرستید.');
+    await student.getByRole('button', { name: /ارسال رسید/ }).click();
+    await form.locator('input[type=file]').setInputFiles({ ...sample, name: 'corrected.png' });
+    await form.getByLabel('کد پیگیری').fill(mode === 'desktop' ? '۱۲۳۴۵۶' : '۶۵۴۳۲۱');
+    await submit.click();
+    await expect(form).toHaveCount(0);
+    await expect(student.locator('.term-info')).toContainText('رسید در صف بررسی');
+    await expect(decision).toHaveCount(0);
+    await expect(student.getByRole('button', { name: /ارسال رسید/ })).toHaveCount(0);
+    await page.reload();
+    await page.getByRole('button', { name: 'بررسی رسید', exact: true }).click();
+    await expect(d.getByText(/این کد پیگیری روی رسید دیگری/)).toBeVisible();
     const approve = d.getByRole('button', { name: 'تأیید و تمدید عضویت' });
     await expect(approve).toBeDisabled();
     await d.getByRole('checkbox').check();
@@ -117,6 +157,8 @@ test('payment receipt unlocks a published PDF only after coach approval', async 
     await page.getByRole('button', { name: 'فعال کردن تم تیره' }).click();
     await shot(page, 'billing-history');
     const nav = student.getByRole('navigation', { name: 'منوی شاگرد' });
+    await student.goto('/student');
+    await expect(student.locator('.recent-notices')).toContainText('اکنون در دسترس است');
     await nav.getByRole('link', { name: 'پرداخت', exact: true }).click();
     await expect(student.locator('.term-info .active')).toBeVisible();
     await nav.getByRole('link', { name: 'برنامه', exact: true }).click();
@@ -141,5 +183,48 @@ test('payment receipt unlocks a published PDF only after coach approval', async 
     expect(errors).toEqual([]);
   } finally {
     await ctx.close();
+  }
+});
+
+test('expired member stays locked until coach confirms one exception for a partial payment', async ({
+  page,
+  browser,
+  baseURL,
+}) => {
+  test.setTimeout(150000);
+  const student = await browser.newPage({ baseURL, viewport: page.viewportSize()! });
+  try {
+    await login(student, '09120000016');
+    await expect(student.locator('.term-ring')).toContainText('منقضی');
+    await expect(student.locator('.locked-plan')).toContainText('برای تسویه با مربی هماهنگ کنید');
+    await student.goto('/student/programs');
+    await expect(student.locator('.locked-plan')).toBeVisible();
+    await expect(student.locator('.archive-entry')).toHaveCount(0);
+    await login(page, '09120000001');
+    await page.goto('/coach/payments');
+    await page.getByRole('button', { name: 'تاریخچه پرداخت' }).click();
+    const row = page.locator('.payment-row').filter({ hasText: 'شاگرد تمدید استثنایی' });
+    await expect(row).toContainText('پرداخت ناقص');
+    await row.getByRole('button', { name: 'جزئیات' }).click();
+    const dialog = page.getByRole('dialog');
+    const approve = dialog.getByRole('button', { name: 'تأیید و تمدید عضویت' });
+    await expect(approve).toBeDisabled();
+    await dialog.getByLabel('دلیل تمدید استثنایی').fill('توافق برای تسویه در دو مرحله');
+    await dialog.getByRole('checkbox').check();
+    await approve.click();
+    await expect(dialog).toHaveCount(0);
+    await expect(row).toContainText('تمدید استثنایی');
+    await row.getByRole('button', { name: 'جزئیات' }).click();
+    await expect(dialog).toContainText('توافق برای تسویه در دو مرحله');
+    await expect(approve).toHaveCount(0);
+    await student.reload();
+    await expect(student.locator('.archive-entry')).toContainText('برنامه آزمایشی عضویت');
+    await expect(student.locator('.locked-plan')).toHaveCount(0);
+    await student.goto('/student/payments');
+    await expect(student.locator('.term-info .active')).toBeVisible();
+    await expect(student.locator('.payment-row')).toContainText('تمدید استثنایی');
+    await expect(student.getByText('پرداخت اخیر ناقص است')).toHaveCount(0);
+  } finally {
+    await student.close();
   }
 });

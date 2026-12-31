@@ -109,7 +109,7 @@ export async function startPeriod(
     status: 'published',
     'snapshot.endDate': { $gte: dates.startDate },
   })
-    .select('_id')
+    .select('_id number')
     .session(session);
   if (versions.length) {
     const existing = await AccessGrant.find({
@@ -119,10 +119,26 @@ export async function startPeriod(
       .distinct('versionId')
       .session(session);
     const covered = new Set(existing.map(String));
-    const grants = versions
-      .filter((v) => !covered.has(String(v._id)))
-      .map((v) => ({ studentId, versionId: v._id, billingPeriodId: period!._id }));
-    if (grants.length) await AccessGrant.insertMany(grants, { session });
+    const unlocked = versions.filter((v) => !covered.has(String(v._id)));
+    if (unlocked.length) {
+      await AccessGrant.insertMany(
+        unlocked.map((v) => ({ studentId, versionId: v._id, billingPeriodId: period!._id })),
+        { session },
+      );
+      // Publication may have finished while the program was locked. Reuse its
+      // notification key so a delayed worker cannot send a second alert or SMS.
+      for (const v of unlocked)
+        await notify(
+          session,
+          studentId,
+          'program.published',
+          `نسخه ${v.number} برنامه تمرینی شما اکنون در دسترس است.`,
+          `published:${v._id}`,
+          undefined,
+          v._id,
+          payment.studentName,
+        );
+    }
   }
   await audit(actorId, 'membership.' + kind, String(period!._id), session);
   return dates;

@@ -21,7 +21,10 @@ import { LoadState } from '../training/common';
 import { Button } from '../ui/button';
 
 const n = (x: number) => x.toLocaleString('fa-IR');
-export function LockedProgram({ pending }: { pending: boolean }) {
+export function LockedProgram({ payment }: { payment: StudentDashboard['payment'] }) {
+  const pending = payment?.status === 'pending';
+  const rejected = payment?.status === 'rejected';
+  const partial = payment?.status === 'partial' && !payment.extended;
   return (
     <aside className="card locked-plan">
       <span className="icon-tile small">
@@ -32,10 +35,21 @@ export function LockedProgram({ pending }: { pending: boolean }) {
         <p className="muted">
           {pending
             ? 'رسید در صف بررسی است. پس از تأیید مربی، دسترسی باز می‌شود.'
-            : 'برای باز شدن برنامه جدید، عضویت خود را تمدید کنید.'}
+            : rejected
+              ? 'رسید رد شد. قبل از واریز دوباره، دلیل رد را بخوانید و رسید را اصلاح کنید.'
+              : partial
+                ? 'پرداخت ناقص ثبت شده است. برای تسویه با مربی هماهنگ کنید.'
+                : 'برای باز شدن برنامه جدید، عضویت خود را تمدید کنید.'}
         </p>
         <Link className="text-link" href="/student/payments">
-          {pending ? 'پیگیری رسید' : 'تمدید عضویت'} <ArrowLeft size={16} />
+          {pending
+            ? 'پیگیری رسید'
+            : rejected
+              ? 'بررسی دلیل رد'
+              : partial
+                ? 'جزئیات پرداخت'
+                : 'تمدید عضویت'}{' '}
+          <ArrowLeft size={16} />
         </Link>
       </div>
     </aside>
@@ -148,7 +162,7 @@ export function StudentHome({ name }: { name: string }) {
           </Button>
         </div>
       </section>
-      {locked && <LockedProgram pending={pending} />}
+      {locked && <LockedProgram payment={payment} />}
       <div className="student-metrics">
         <TermRing term={term} />
         <Link href="/student/payments" className="card last-payment">
@@ -170,7 +184,9 @@ export function StudentHome({ name }: { name: string }) {
                 ? 'هنوز پرداختی ثبت نشده است.'
                 : pending
                   ? 'رسید شما به مربی رسید.'
-                  : payment.reason || 'سوابق پرداخت و دوره‌های شما'}
+                  : payment.status === 'partial' && !payment.extended
+                    ? 'برای تسویه با مربی هماهنگ کنید.'
+                    : payment.reason || 'سوابق پرداخت و دوره‌های شما'}
             </p>
             <span className="text-link">
               {payment?.status === 'rejected'

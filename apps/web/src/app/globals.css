@@ -256,9 +256,6 @@ input {
   gap: 20px;
   font-size: 12px;
 }
-.visual-brand .brand-logo {
-  filter: brightness(1.5);
-}
 .visual-copy {
   position: absolute;
   right: 60px;
@@ -1123,6 +1120,9 @@ input {
   }
   .topbar time {
     font-size: 10px;
+  }
+  .topbar-heading {
+    gap: 10px;
   }
   .topbar-heading > .muted {
     display: none;

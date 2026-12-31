@@ -18,6 +18,7 @@ export async function notify(
     reminderDate?: string;
   },
   versionId?: Types.ObjectId,
+  recipientName = sms?.name,
 ) {
   const messages = await notificationMessages(session);
   const custom = Object.hasOwn(messages, type)
@@ -25,7 +26,7 @@ export async function notify(
     : undefined;
   if (custom)
     message = custom.replace(/\{(name|message)\}/g, (_, field) =>
-      field === 'name' ? sms?.name || 'شاگرد' : message,
+      field === 'name' ? recipientName || 'شاگرد' : message,
     );
   const result = await Notification.updateOne(
     { dedupeKey: key },

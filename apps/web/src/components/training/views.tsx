@@ -102,9 +102,7 @@ export function StudentPrograms() {
         </div>
       </div>
       {dashboard.isLoading && <Skeleton shape="detail" />}
-      {dashboard.currentData?.locked && (
-        <LockedProgram pending={dashboard.currentData.payment?.status === 'pending'} />
-      )}
+      {dashboard.currentData?.locked && <LockedProgram payment={dashboard.currentData.payment} />}
       <ListControls
         list={list}
         busy={r.loading}

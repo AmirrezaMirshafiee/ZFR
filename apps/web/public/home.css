@@ -365,7 +365,8 @@ img {
   border-color: #323e4a;
 }
 [data-theme='dark'] .public-header img {
-  filter: brightness(0) invert(1);
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px #ffffff52;
 }
 [data-theme='dark'] .public-hero p,
 [data-theme='dark'] .public-hero small,
@@ -393,7 +394,7 @@ img {
     font-size: 11px;
   }
   .public-header img {
-    width: 68px;
+    width: 46px;
     height: 46px;
   }
   .public-hero h1 {

@@ -31,6 +31,7 @@ test('theme works without public JavaScript and survives hydration, refresh and 
     ).status(),
   ).toBe(403);
   await page.goto('/');
+  await expect(page.getByAltText('لوگوی تیم ظفر')).toHaveAttribute('src', '/icon.svg');
   await page.getByRole('button', { name: 'فعال کردن تم تیره' }).click();
   await expect(html).toHaveAttribute('data-theme', 'dark');
   await fit();

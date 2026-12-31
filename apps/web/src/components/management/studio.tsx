@@ -257,7 +257,7 @@ function StudioForm({ initial, csrfToken }: { initial: StudioSettings; csrfToken
               width={70}
               height={48}
               className="studio-mark"
-              src={logo || '/images/logo-black.png'}
+              src={logo || '/icon.svg'}
               alt="پیش‌نمایش لوگو"
             />
             <label className="logo-upload button button-secondary button-small">

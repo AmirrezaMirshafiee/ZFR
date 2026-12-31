@@ -87,7 +87,7 @@ function Renewal({ info, onReceipt }: { info: Membership; onReceipt: () => void 
                     : 'معاف از شهریه'}
               </strong>
             </div>
-            <p className="muted">بازه در صورت تأیید امروز</p>
+            <p className="muted">{info.fee === 0 ? 'بازهٔ دورهٔ بعد' : 'بازه در صورت تأیید امروز'}</p>
             <b className="period-range">
               {formatPersianDate(info.next.startDate)} <ArrowLeft size={16} />{' '}
               {formatPersianDate(info.next.endDate)}
@@ -110,7 +110,9 @@ function Renewal({ info, onReceipt }: { info: Membership; onReceipt: () => void 
             <div className="bill-hint">
               <CreditCard size={22} />
               {info.fee === 0
-                ? 'برای فعال‌سازی دورهٔ رایگان با مربی هماهنگ کنید.'
+                ? info.status === 'active' || info.status === 'expiring'
+                  ? 'دورهٔ شما فعال است. برای تمدید دورهٔ رایگان نیازی به واریز نیست.'
+                  : 'برای فعال‌سازی دورهٔ رایگان با مربی هماهنگ کنید.'
                 : 'اطلاعات واریز هنوز تکمیل نشده است. پیش از پرداخت با مربی هماهنگ کنید.'}
             </div>
           )}
@@ -238,7 +240,13 @@ export function Payments({ self, csrfToken }: { self: boolean; csrfToken: string
   };
   const props = { csrfToken, busy, setBusy, done };
   const review = modal?.kind === 'review' ? modal.payment : null;
-  const last = data?.items[0];
+  // Keep the current receipt decision independent of the sort and page of the history.
+  // The default history view uses the same RTK cache entry and makes only one request.
+  const recent = panelApi.usePaymentsQuery(
+    { self: true, params: { page: 1, q: '', sort: 'newest' } },
+    { skip: !self, pollingInterval: 60000, skipPollingIfUnfocused: true },
+  );
+  const last = recent.currentData?.items[0];
   return (
     <div className="billing-page">
       <div className="page-heading">
@@ -267,6 +275,20 @@ export function Payments({ self, csrfToken }: { self: boolean; csrfToken: string
           </div>
         )}
       </div>
+      {self &&
+        !membership.data?.pending &&
+        last &&
+        (last.status === 'rejected' || (last.status === 'partial' && !last.period)) && (
+          <div className="form-error receipt-decision" role="status">
+            <b>{last.status === 'rejected' ? 'رسید اخیر رد شد' : 'پرداخت اخیر ناقص است'}</b>
+            <p>{last.reason}</p>
+            <p>
+              {last.status === 'rejected'
+                ? 'پیش از واریز مجدد، دلیل رد را بررسی کنید. می‌توانید تصویر اصلاح‌شدهٔ همان رسید را بفرستید.'
+                : 'پیش از واریز دوباره، مبلغ باقی‌مانده را با مربی بررسی کنید.'}
+            </p>
+          </div>
+        )}
       {self ? (
         membership.data ? (
           <Renewal
@@ -294,17 +316,6 @@ export function Payments({ self, csrfToken }: { self: boolean; csrfToken: string
       ) : (
         <LoadState shape="form" error={settings.error} reload={settings.reload} />
       )}
-      {self &&
-        last &&
-        !list.filtered &&
-        list.params.page === 1 &&
-        list.params.sort === 'newest' &&
-        (last.status === 'rejected' || (last.status === 'partial' && !last.period)) && (
-          <div className="form-error">
-            <b>{last.status === 'rejected' ? 'رسید اخیر رد شد' : 'پرداخت اخیر ناقص است'}</b>
-            <p>{last.reason}</p>
-          </div>
-        )}
       <div className="billing-section">
         {self ? (
           <h2>سوابق پرداخت</h2>
@@ -324,7 +335,11 @@ export function Payments({ self, csrfToken }: { self: boolean; csrfToken: string
           loading={result.loading || membership.loading}
           onClick={() => {
             result.reload();
-            if (self) membership.reload();
+            if (self) {
+              membership.reload();
+              if (list.filtered || list.params.page !== 1 || list.params.sort !== 'newest')
+                recent.refetch();
+            }
           }}
         >
           تازه‌سازی

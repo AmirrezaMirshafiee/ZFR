@@ -20,8 +20,11 @@
 .theme-toggle {
   box-shadow: var(--shadow);
 }
-:root[data-theme='dark'] :is(.topbar, .auth-top) .brand-logo {
-  content: url('/images/logo-white.png');
+:root[data-theme='dark'] .brand-logo,
+.sidebar-brand .brand-logo,
+.visual-brand .brand-logo {
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px #ffffff52;
 }
 :root[data-theme='dark'] .sidebar {
   border: 1px solid var(--line);

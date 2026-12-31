@@ -83,6 +83,9 @@ test('student session, saved workout, notification preferences and logout at 360
   await context.setOffline(true);
   await page.reload({ waitUntil: 'domcontentloaded' });
   await expect(page.locator('#sessions details[open]')).toContainText('برپی');
+  await expect
+    .poll(() => page.locator('header img').evaluate((img: HTMLImageElement) => img.naturalWidth))
+    .toBeGreaterThan(0);
   await shot('offline');
   await context.setOffline(false);
   await page.goto('/student/programs');

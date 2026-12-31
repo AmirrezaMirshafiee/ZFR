@@ -105,6 +105,13 @@ const users = await User.create([
     mustChangePassword: false,
     name: ['شاگرد مرحله دسکتاپ', 'شاگرد مرحله موبایل', 'شاگرد مستقل'][index]!,
   })),
+  {
+    mobile: '09120000016',
+    name: 'شاگرد تمدید استثنایی',
+    role: 'student',
+    passwordHash,
+    mustChangePassword: false,
+  },
 ]);
 for (const u of users.filter((u) => u.role === 'coach'))
   await Notification.create({
@@ -135,7 +142,27 @@ await StudentProfile.create(
 );
 // The test server keeps all uploads in memory, separate from local and S3 storage.
 const files = new Map<string, Buffer>();
-for (const student of users.filter((u) => ['09120000006', '09120000007'].includes(u.mobile))) {
+const overdue = users.find((u) => u.mobile === '09120000016')!;
+await PaymentModel.create({
+  studentId: overdue._id,
+  studentName: overdue.name,
+  amount: 5_000_000,
+  amountDueSnapshot: 15_000_000,
+  months: 1,
+  method: 'card',
+  paidAt: tehranDate(),
+  status: 'partial',
+  reason: 'تسویه در دو مرحله',
+});
+await BillingPeriod.create({
+  studentId: overdue._id,
+  startDate: addDays(tehranDate(), -31),
+  endDate: addDays(tehranDate(), -1),
+  status: 'expired',
+});
+for (const student of users.filter((u) =>
+  ['09120000006', '09120000007', '09120000016'].includes(u.mobile),
+)) {
   const key = 'pdf/' + student._id + '.pdf',
     pdf = await readFile('output/pdf/training-preview.pdf');
   files.set(key, pdf);
