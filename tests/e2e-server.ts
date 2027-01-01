@@ -12,6 +12,8 @@ import { PrivateFile } from '../apps/api/src/core/models';
 import { MongoMemoryReplSet } from 'mongodb-memory-server';
 import mongoose from 'mongoose';
 import { createApp } from '../apps/api/src/app';
+import { localTasks } from '../apps/api/src/core/jobs/local';
+import type { FileStorage } from '../apps/api/src/modules/files/routes';
 import { loadConfig } from '../apps/api/src/core/config';
 import { connectDb } from '../apps/api/src/core/db';
 import { User } from '../apps/api/src/core/models';
@@ -295,24 +297,29 @@ for (const u of users.filter((u) =>
     endDate: addDays(tehranDate(), 28),
   });
 }
-const server = createApp(config, {
-  storage: {
-    async put(key, body) {
-      files.set(key, body);
-    },
-    async remove(key) {
-      files.delete(key);
-    },
-    async read(key) {
-      return files.get(key)!;
-    },
-    async signedUrl() {
-      throw Error('Use authorized test content');
-    },
+const storage: FileStorage = {
+  async put(key, body) {
+    files.set(key, body);
   },
-}).listen(4001, '127.0.0.1');
+  async remove(key) {
+    files.delete(key);
+  },
+  async read(key) {
+    return files.get(key)!;
+  },
+  async signedUrl() {
+    throw Error('Use authorized test content');
+  },
+};
+const tasks = localTasks(storage);
+const server = createApp(config, { storage, localStatus: tasks.status }).listen(
+  4001,
+  '127.0.0.1',
+  tasks.start,
+);
 async function close() {
   server.close();
+  await tasks.stop();
   await mongoose.disconnect();
   await replica.stop();
   process.exit(0);

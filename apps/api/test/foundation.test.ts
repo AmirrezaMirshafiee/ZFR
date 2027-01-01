@@ -9,7 +9,7 @@ import ExcelJS from 'exceljs';
 import { seedExercises, exerciseCatalog } from '../src/modules/training/catalog';
 import { Assignment, ExerciseModel } from '../src/modules/training/models';
 import * as webpush from 'web-push';
-import { Subscription } from '../src/modules/notifications/push';
+import { Preference, Subscription } from '../src/modules/notifications/push';
 import { notify } from '../src/modules/notifications/notify';
 import { DownloadLog } from '../src/modules/files/routes';
 import { checkSmsReports, Delivery } from '../src/modules/notifications/delivery';
@@ -33,7 +33,8 @@ import { loadConfig } from '../src/core/config';
 import { connectDb } from '../src/core/db';
 import { hashPassword } from '../src/core/security';
 import { User, Session, Audit, Otp, PrivateFile, Outbox } from '../src/core/models';
-import { dispatchNext, enqueue } from '../src/core/jobs/outbox';
+import { dispatchNext, dispatchLocal, enqueue } from '../src/core/jobs/outbox';
+import { assertLocalPreview, localTasks } from '../src/core/jobs/local';
 import type { SmsMessage } from '../src/modules/notifications/sms';
 import type { FileStorage } from '../src/modules/files/routes';
 import { StudentProfile, CoachNote } from '../src/modules/students/models';
@@ -103,6 +104,76 @@ beforeEach(async () => {
 afterAll(async () => {
   await mongoose.disconnect();
   if (replica) await replica.stop();
+});
+describe('local preview tasks', () => {
+  it('requires a direct local database and a development origin with local storage', () => {
+    const config = loadConfig({
+      MONGODB_URI: 'mongodb://127.0.0.1:27018/zfr?replicaSet=rs0&directConnection=true',
+      FILE_STORAGE: 'local',
+    });
+    expect(() => assertLocalPreview(config)).not.toThrow();
+    for (const change of [
+      { NODE_ENV: 'production' as const },
+      { APP_ORIGIN: 'https://example.test' },
+      { FILE_STORAGE: 's3' as const },
+      { MONGODB_URI: 'mongodb://127.0.0.1/zfr' },
+      { MONGODB_URI: 'mongodb://outside.test/zfr?directConnection=true' },
+    ])
+      expect(() => assertLocalPreview({ ...config, ...change })).toThrow();
+  });
+  it('leaves queued and abandoned external deliveries untouched even in sending hours', async () => {
+    const now = new Date('2030-01-02T09:00:00Z');
+    const events = ['sms.notification', 'push.notification', 'future.channel'];
+    await Outbox.insertMany(
+      events.flatMap((event) => [
+        { event, dedupeKey: event, payload: {}, runAt: now },
+        {
+          event,
+          dedupeKey: event + '-stale',
+          payload: {},
+          status: 'processing',
+          attempts: 3,
+          runAt: now,
+          lockedUntil: new Date(now.valueOf() - 10_000),
+        },
+      ]),
+    );
+    const before = await Outbox.find().sort({ _id: 1 }).lean();
+    const jobs = { handle: vi.fn(), failed: vi.fn() };
+    expect(await dispatchLocal(jobs, now)).toBe(false);
+    expect(jobs.failed).not.toHaveBeenCalled();
+    expect(jobs.handle).not.toHaveBeenCalled();
+    expect(await Outbox.find().sort({ _id: 1 }).lean()).toEqual(before);
+    const tasks = localTasks(storage);
+    const preview = createApp(
+      loadConfig({ NODE_ENV: 'test', MONGODB_URI: replica.getUri('zfr_test') }),
+      { storage, sms, localStatus: tasks.status },
+    );
+    const coach = request.agent(preview);
+    await user('coach');
+    await login(coach);
+    const path = '/api/v1/settings/operations';
+    expect((await coach.get(path)).body).toMatchObject({
+      workerActive: false,
+      freezeActive: false,
+      localOnly: true,
+      queued: 0,
+      deferred: 6,
+    });
+    tasks.start();
+    tasks.start();
+    await tasks.stop();
+    expect((await coach.get(path)).body).toMatchObject({
+      workerActive: true,
+      freezeActive: true,
+      localOnly: true,
+      queued: 0,
+      deferred: 6,
+    });
+    tasks.status.resume = new Date(Date.now() - 180000);
+    expect((await coach.get(path)).body).toMatchObject({ workerActive: true, freezeActive: false });
+    expect(sent).toHaveLength(0);
+  });
 });
 describe('authentication and authorization', () => {
   it('creates an HttpOnly session from a Persian mobile and returns no credential material', async () => {
@@ -1730,6 +1801,28 @@ describe('training phase 4', () => {
     ).toHaveLength(2);
     expect((await f.agent.get('/api/v1/calendar?from=2026-01-01&to=2027-01-01')).status).toBe(422);
   });
+  it('processes a local publication without queuing an SMS or push for a future worker', async () => {
+    const f = await fixture();
+    await BillingPeriod.create({
+      studentId: f.student._id,
+      startDate: '2020-01-01',
+      endDate: '2099-01-01',
+    });
+    const { version } = await publish(f, 0);
+    await generateVersionPdf(version.id, storage, async () => Buffer.from('%PDF-1.7'));
+    const tasks = localTasks(storage);
+    for (let i = 0; i < 2; i++) {
+      tasks.start();
+      await tasks.stop();
+    }
+    expect(
+      await Notification.countDocuments({ userId: f.student._id, type: 'program.published' }),
+    ).toBe(1);
+    expect(await Outbox.countDocuments({ status: 'sent' })).toBe(2);
+    expect(await Outbox.countDocuments({ status: 'pending' })).toBe(0);
+    expect(await Delivery.countDocuments()).toBe(0);
+    expect(sent).toHaveLength(0);
+  });
   it('dispatches in-app publication independently, deduplicates messages and records failed PDF', async () => {
     const f = await fixture();
     await BillingPeriod.create({
@@ -1982,7 +2075,7 @@ describe('defensive request boundaries', () => {
 });
 
 describe('phase 5 payments and membership', () => {
-  async function setup() {
+  async function setup(runtime = app) {
     const coach = await user('coach'),
       student = await user('student', { mobile: '09123456002' });
     await StudentProfile.create({
@@ -1992,8 +2085,8 @@ describe('phase 5 payments and membership', () => {
       type: 'online',
     });
     const id = String(student._id);
-    const c = request.agent(app),
-      s = request.agent(app);
+    const c = request.agent(runtime),
+      s = request.agent(runtime);
     const coachLogin = await login(c),
       studentLogin = await login(s, student.mobile);
     const headers = (auth: typeof coachLogin) => ({
@@ -2047,6 +2140,29 @@ describe('phase 5 payments and membership', () => {
       studentHeaders: headers(studentLogin),
     };
   }
+  it('keeps receipt decisions in the panel during preview even with both channels enabled', async () => {
+    const preview = createApp(
+      loadConfig({ NODE_ENV: 'test', MONGODB_URI: replica.getUri('zfr_test') }),
+      { storage, sms, localStatus: localTasks(storage).status },
+    );
+    const f = await setup(preview);
+    await Preference.create({ userId: f.id, sms: true, push: true });
+    await Subscription.create({
+      userId: f.id,
+      sessionId: new mongoose.Types.ObjectId(),
+      endpoint: 'https://example.test/preview',
+      expiresAt: new Date(Date.now() + 3600000),
+      keys: { auth: 'example', p256dh: 'example' },
+    });
+    const payment = await f.receipt();
+    await f.post('/payments/' + payment.body.id + '/approve').expect(200);
+    expect(await Notification.countDocuments({ userId: f.id, type: 'payment.approved' })).toBe(1);
+    expect(
+      await Outbox.countDocuments({ event: { $in: ['sms.notification', 'push.notification'] } }),
+    ).toBe(0);
+    expect(await Delivery.countDocuments()).toBe(0);
+    expect(sent).toHaveLength(0);
+  });
   async function freezeFixture() {
     const f = await setup();
     const mine = '/api/v1/me/freezes',
@@ -2168,6 +2284,29 @@ describe('phase 5 payments and membership', () => {
     ]);
     expect((await f.info()).body.freezes[0]).toMatchObject({ days: 0, status: 'resumed' });
     expect(await PaymentModel.countDocuments({ studentId: f.id })).toBe(1);
+  });
+  it('resumes a due freeze locally without any student or coach page being opened', async () => {
+    const f = await freezeFixture();
+    await f.addTerm();
+    await f.c.post(f.path).set(f.coachHeaders).send(f.data).expect(204);
+    const tasks = localTasks(storage);
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      vi.setSystemTime(new Date(f.resumeDate + 'T00:01:00+03:30'));
+      tasks.start();
+      await tasks.stop();
+      expect(await MembershipFreeze.findOne({ studentId: f.id })).toMatchObject({
+        status: 'completed',
+        closedOn: f.resumeDate,
+        open: false,
+        days: 7,
+      });
+      expect(await Notification.countDocuments({ type: 'membership.resumed' })).toBe(1);
+      expect(tasks.status.resumeFailed).toBe(false);
+      expect(await Delivery.countDocuments()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
   });
   it('automatically completes once and does not send reminders for the pre-freeze expiry', async () => {
     const f = await freezeFixture();

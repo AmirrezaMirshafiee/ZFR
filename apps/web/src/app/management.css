@@ -458,13 +458,37 @@
 .operations h2 svg {
   color: var(--on-tint);
 }
+.ops-preview {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin-block: 14px;
+  padding: 14px;
+  border-radius: 14px;
+  background: var(--tint);
+  color: var(--on-tint);
+  font-size: 13px;
+}
+.ops-preview svg {
+  flex-shrink: 0;
+  margin-block-start: 3px;
+}
+.ops-preview p {
+  margin: 3px 0 0;
+  line-height: 1.9;
+  color: var(--text);
+}
 .ops-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));
+  display: flex;
+  flex-wrap: wrap;
   gap: 10px;
 }
 .ops-grid > div {
   display: grid;
+  flex: 1 1 157px;
+  min-width: 0;
+  align-content: start;
+  overflow-wrap: anywhere;
   gap: 5px;
   border: 1px solid var(--line);
   border-radius: 14px;
@@ -477,4 +501,13 @@
 }
 .ops-grid b {
   font-size: 14px;
+}
+@media (max-width: 570px) {
+  .ops-grid > div {
+    flex-basis: 130px;
+    padding: 11px;
+  }
+  .ops-grid b {
+    font-size: 13px;
+  }
 }

@@ -30,9 +30,23 @@ export type JobHandlers = {
   handle(event: string, payload: unknown): Promise<void>;
   failed(event: string, payload: unknown, dedupeKey?: string): Promise<void>;
 };
+// Local previews may only process explicitly supported internal events. Never
+// claim a delivery, including stale locks and future channels we don't know yet.
+export const localEvents = ['pdf.generate', 'training.published', 'progress.remove'];
+export function dispatchLocal(handlers: JobHandlers, now = new Date()) {
+  return dispatch(null, now, handlers);
+}
 export async function dispatchNext(
   sms: SmsAdapter,
   now = new Date(),
+  handlers?: JobHandlers,
+  push?: PushSender,
+) {
+  return dispatch(sms, now, handlers, push);
+}
+async function dispatch(
+  sms: SmsAdapter | null,
+  now: Date,
   handlers?: JobHandlers,
   push?: PushSender,
 ) {
@@ -45,27 +59,32 @@ export async function dispatchNext(
   );
   const hours = hour >= 9 && hour < 21;
   const channels = ['sms.notification', 'push.notification'];
-  const eligible = hours
-    ? handlers
-      ? {}
-      : { event: { $in: push ? channels : ['sms.notification'] } }
-    : { event: { $nin: channels } };
+  const internal = { event: { $in: localEvents } };
+  const eligible = !sms
+    ? internal
+    : hours
+      ? handlers
+        ? {}
+        : { event: { $in: push ? channels : ['sms.notification'] } }
+      : { event: { $nin: channels } };
   if (!hours && !handlers) return false;
   // Limo has no documented idempotency key. Do not retry an uncertain SMS delivery.
   const abandoned = await Outbox.find({
+    ...(!sms ? internal : {}),
     status: 'processing',
     lockedUntil: { $lt: now },
     $or: [
       { attempts: { $gte: 3 } },
-      ...(sms.retrySafe === false ? [{ event: 'sms.notification' }] : []),
+      ...(sms?.retrySafe === false ? [{ event: 'sms.notification' }] : []),
     ],
   });
   for (const job of abandoned) {
     await handlers?.failed(job.event, job.payload, job.dedupeKey);
-    await Delivery.updateOne(
-      { dedupeKey: job.dedupeKey },
-      { $set: { status: 'failed', error: 'DELIVERY_UNCONFIRMED', attempts: job.attempts } },
-    );
+    if (channels.includes(job.event))
+      await Delivery.updateOne(
+        { dedupeKey: job.dedupeKey },
+        { $set: { status: 'failed', error: 'DELIVERY_UNCONFIRMED', attempts: job.attempts } },
+      );
     await Outbox.updateOne(
       { _id: job._id, status: 'processing', lockedUntil: { $lt: now } },
       { $set: { status: 'failed', lastError: 'DELIVERY_UNCONFIRMED' }, $unset: { lockedUntil: 1 } },
@@ -107,6 +126,7 @@ export async function dispatchNext(
       if (!(await sendPush(job.payload, now, push))) return cancel();
       await delivery('sent');
     } else if (job.event === 'sms.notification') {
+      if (!sms) throw new Error('SMS_DISABLED');
       const payload = smsPayload.parse(job.payload);
       if (
         !(await stillEligible(payload, now)) ||
@@ -146,7 +166,7 @@ export async function dispatchNext(
     const final =
       job.attempts >= 3 ||
       (job.event === 'sms.notification' &&
-        sms.retrySafe === false &&
+        sms?.retrySafe === false &&
         !(error instanceof Error && error.message === 'SMS_DELIVERY_FAILED'));
     await delivery(
       final ? 'failed' : 'pending',

@@ -76,6 +76,14 @@ test('coach reports reconcile, download and update unread messages across tabs',
   await expect(page.locator('.report-total strong')).toHaveText(monthly);
   await page.goto('/coach/settings');
   await expect(page.getByRole('heading', { name: 'وضعیت سرویس‌ها' })).toBeVisible();
+  const service = page.locator('.operations');
+  await expect(service.getByText('اجرای محلی', { exact: true })).toBeVisible();
+  await expect(service.getByText('بازگشت خودکار از فریز')).toBeVisible();
+  await expect(service.getByText('فعال', { exact: true })).toHaveCount(2);
+  await expect(service.getByText('توقف در اجرای محلی')).toBeVisible();
+  await service.getByRole('button', { name: 'بررسی دوباره' }).click();
+  await expect(service.getByRole('button', { name: 'بررسی دوباره' })).toBeEnabled();
+  await service.screenshot({ path: 'output/previews/local-tasks-' + mode + '.png', scale: 'css' });
   await expect(page.getByText('اتصال لیمو روی این محیط تنظیم نشده است.')).toBeVisible();
   for (const label of [
     'انتشار برنامه',

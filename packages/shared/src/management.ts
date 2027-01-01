@@ -148,6 +148,10 @@ export type SmsInfo = {
 };
 
 export type Operations = {
+  localOnly: boolean;
+  freezeActive: boolean;
+  lastFreezeCheck: string | null;
+  deferred: number;
   workerActive: boolean;
   queued: number;
   failed: number;

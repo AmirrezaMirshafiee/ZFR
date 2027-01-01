@@ -9,17 +9,15 @@ import { addDays, normalizeSearch, tehranDate } from '@zfr/shared';
 import { createApp } from '../apps/api/src/app.js';
 import { loadConfig } from '../apps/api/src/core/config.js';
 import { connectDb } from '../apps/api/src/core/db.js';
-import { dispatchNext } from '../apps/api/src/core/jobs/outbox.js';
+import { localTasks } from '../apps/api/src/core/jobs/local.js';
 import { User } from '../apps/api/src/core/models.js';
 import { hashPassword } from '../apps/api/src/core/security.js';
 import { BillingPeriod, Settings } from '../apps/api/src/modules/billing/models.js';
-import { finishDueFreezes } from '../apps/api/src/modules/billing/freeze.js';
 import { scheduleReminders } from '../apps/api/src/modules/billing/reminders.js';
 import type { FileStorage } from '../apps/api/src/modules/files/routes.js';
 import { Preference } from '../apps/api/src/modules/notifications/push.js';
 import { StudentProfile } from '../apps/api/src/modules/students/models.js';
 import { seedExercises } from '../apps/api/src/modules/training/catalog.js';
-import { trainingJobs } from '../apps/api/src/modules/training/jobs.js';
 import { ExerciseModel } from '../apps/api/src/modules/training/models.js';
 
 const replica = await MongoMemoryReplSet.create({
@@ -56,7 +54,8 @@ try {
       throw Error('SMS_DISABLED');
     },
   };
-  const app = createApp(config, { storage, sms });
+  const tasks = localTasks(storage);
+  const app = createApp(config, { storage, sms, localStatus: tasks.status });
   const password = 'Demo-' + randomBytes(8).toString('hex') + '-7';
   const passwordHash = await hashPassword(password);
   const today = tehranDate(),
@@ -309,32 +308,18 @@ try {
     await send('/auth/logout').send({}).expect(204);
   }
 
-  const jobs = trainingJobs(storage);
   let stop = false;
-  let nextFreezeCheck = 0;
-  async function processJobs() {
-    if (stop) return;
-    try {
-      if (Date.now() >= nextFreezeCheck) {
-        nextFreezeCheck = Date.now() + 60_000;
-        await finishDueFreezes();
-      }
-      await dispatchNext(sms, new Date(), jobs);
-    } catch {
-      console.warn('Demo job failed.');
-    }
-    if (!stop) setTimeout(processJobs, 1500);
-  }
   const server = app.listen(config.PORT, '127.0.0.1', () => {
     console.info('Local demo only', config.APP_ORIGIN);
     console.info('Temporary demo password', password);
-    void processJobs();
+    tasks.start();
   });
   const close = async () => {
     if (stop) return;
     stop = true;
     server.close();
     server.closeAllConnections();
+    await tasks.stop();
     await mongoose.disconnect();
     await replica.stop();
     process.exit(0);

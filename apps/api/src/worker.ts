@@ -57,7 +57,7 @@ agenda.define(
 agenda.define(
   'billing.resume',
   async () => {
-    await finishDueFreezes();
+    await monitored('resume', () => finishDueFreezes());
   },
   { concurrency: 1 },
 );

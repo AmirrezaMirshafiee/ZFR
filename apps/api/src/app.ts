@@ -1,6 +1,8 @@
 import { progressRouter } from './modules/progress/routes.js';
 import { workoutsRouter } from './modules/training/workouts.js';
 import { operations, reportFailure } from './core/operations.js';
+import type { LocalStatus } from './core/jobs/local.js';
+import { withPanelNotifications } from './modules/notifications/notify.js';
 import { centerRouter } from './modules/notifications/center.js';
 import { reportsRouter } from './modules/reports/routes.js';
 import { studioRouter } from './modules/settings/studio.js';
@@ -36,7 +38,7 @@ import { studentsRouter, selfProfileRouter } from './modules/students/routes.js'
 
 export function createApp(
   config: Config,
-  overrides: { sms?: SmsAdapter; storage?: FileStorage } = {},
+  overrides: { sms?: SmsAdapter; storage?: FileStorage; localStatus?: LocalStatus } = {},
 ) {
   const app = express();
   app.disable('x-powered-by');
@@ -74,8 +76,9 @@ export function createApp(
   app.use(cookieParser());
   app.use('/api/v1/auth', authRouter(config, overrides.sms ?? createSmsAdapter(config)));
   app.use('/api/v1', authenticate, passwordChanged);
+  if (overrides.localStatus) app.use('/api/v1', (_req, _res, next) => withPanelNotifications(next));
   app.get('/api/v1/settings/operations', requireRole('coach'), async (_req, res) => {
-    res.json(await operations(config));
+    res.json(await operations(config, overrides.localStatus));
   });
   app.use('/api/v1', pushRouter(config));
   app.use('/api/v1/reports', reportsRouter());

@@ -132,6 +132,14 @@ test('coach assigns a staged session and only the intended member can open its g
     expect(saved).not.toContain('https://');
     await signIn(other, '09120000015', 'student');
     expect((await other.request.get('/api/v1/me/versions/' + version.id)).status()).toBe(404);
+    const published = async () =>
+      (await member.request.get('/api/v1/me/versions/' + version.id)).json();
+    await expect.poll(async () => (await published()).pdfStatus, { timeout: 45000 }).toBe('ready');
+    const file = '/api/v1/files/' + (await published()).pdfFileId + '/content';
+    const pdf = await member.request.get(file);
+    expect(pdf.status()).toBe(200);
+    expect((await pdf.body()).subarray(0, 4).toString()).toBe('%PDF');
+    expect((await other.request.get(file)).status()).toBe(404);
     expect((await (await other.request.get('/api/v1/me/programs')).json()).total).toBe(0);
     expect((await other.request.get('/api/v1/exercises')).status()).toBe(403);
     await member.getByRole('button', { name: 'شروع تمرین', exact: true }).click();

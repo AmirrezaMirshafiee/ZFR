@@ -1,9 +1,16 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { notificationMessages } from '../settings/studio.js';
 import { Preference, Subscription } from './push.js';
 import type { ClientSession, Types } from 'mongoose';
 import { Notification } from '../training/models.js';
 import { Delivery } from './delivery.js';
 import { enqueue } from '../../core/jobs/outbox.js';
+// Scope the preview policy to this request/job, including nested transactions.
+// In particular, never leave a preview SMS in the queue for a later full worker.
+const panelOnly = new AsyncLocalStorage<boolean>();
+export function withPanelNotifications<T>(run: () => T): T {
+  return panelOnly.run(true, run);
+}
 export async function notify(
   session: ClientSession,
   userId: Types.ObjectId,
@@ -34,7 +41,7 @@ export async function notify(
     { $setOnInsert: { userId, type, message, versionId } },
     { session, upsert: true },
   );
-  if (!result.upsertedId) return;
+  if (!result.upsertedId || panelOnly.getStore()) return;
   const prefs = await Preference.findOne({ userId }).session(session);
   const reminder = sms?.periodId
     ? { periodId: sms.periodId, reminderDate: sms.reminderDate, periodEnd: sms.periodEnd }
