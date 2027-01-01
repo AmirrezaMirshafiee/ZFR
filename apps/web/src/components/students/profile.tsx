@@ -8,7 +8,8 @@ import { useCommand } from '@/store/commands';
 import { Skeleton } from '../ui/states';
 import { ValidatedForm } from '../ui/form';
 import { useEffect, useState, useRef, type FormEvent } from 'react';
-import { useRouter } from 'next/navigation';
+import { ProgressPanel } from '../progress/panel';
+import { useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import Image from 'next/image';
 import {
@@ -270,8 +271,16 @@ export function StudentDetail({
 }) {
   const api = useCommand();
   const [refreshStudent] = panelApi.useLazyStudentQuery();
+  const search = useSearchParams();
+  const tabs = (['info', 'notes', 'progress'] as const).filter((t) => t !== 'notes' || !self);
+  const tab = tabs.find((t) => t === search.get('tab')) ?? 'info';
+  function setTab(key: (typeof tabs)[number]) {
+    const url = new URL(window.location.href);
+    if (key === 'info') url.searchParams.delete('tab');
+    else url.searchParams.set('tab', key);
+    window.history.replaceState(null, '', url);
+  }
   const [student, setStudent] = useState(initial),
-    [tab, setTab] = useState<'info' | 'notes'>('info'),
     [editing, setEditing] = useState(false),
     [savingProfile, setSavingProfile] = useState(false),
     [action, setAction] = useState<string | null>(null),
@@ -399,53 +408,58 @@ export function StudentDetail({
           </div>
         )}
         <div role="tablist" className="profile-tabs" aria-label="بخش‌های پروفایل">
-          <button
-            id="info-tab"
-            role="tab"
-            type="button"
-            aria-selected={tab === 'info'}
-            aria-controls="profile-panel"
-            tabIndex={tab === 'info' ? 0 : -1}
-            onKeyDown={(e) => {
-              if (!self && ['ArrowLeft', 'ArrowRight', 'End'].includes(e.key)) {
-                e.preventDefault();
-                setTab('notes');
-                document.getElementById('notes-tab')?.focus();
-              }
-            }}
-            onClick={() => setTab('info')}
-          >
-            اطلاعات
-          </button>
-          {!self && (
+          {tabs.map((key, i) => (
             <button
-              id="notes-tab"
+              key={key}
+              id={key + '-tab'}
               role="tab"
               type="button"
-              aria-selected={tab === 'notes'}
+              aria-selected={tab === key}
               aria-controls="profile-panel"
-              tabIndex={tab === 'notes' ? 0 : -1}
+              tabIndex={tab === key ? 0 : -1}
+              onClick={() => setTab(key)}
               onKeyDown={(e) => {
-                if (['ArrowLeft', 'ArrowRight', 'Home'].includes(e.key)) {
-                  e.preventDefault();
-                  setTab('info');
-                  document.getElementById('info-tab')?.focus();
-                }
+                const next = (
+                  {
+                    ArrowLeft: (i + 1) % tabs.length,
+                    ArrowRight: (i + tabs.length - 1) % tabs.length,
+                    Home: 0,
+                    End: tabs.length - 1,
+                  } as Record<string, number>
+                )[e.key];
+                if (next === undefined || !tabs[next]) return;
+                e.preventDefault();
+                setTab(tabs[next]);
+                document.getElementById(tabs[next] + '-tab')?.focus();
               }}
-              onClick={() => setTab('notes')}
             >
-              یادداشت خصوصی
-              <LockKeyhole size={14} />
+              {key === 'info' ? (
+                'اطلاعات'
+              ) : key === 'progress' ? (
+                'پیشرفت'
+              ) : (
+                <>
+                  یادداشت خصوصی
+                  <LockKeyhole size={14} />
+                </>
+              )}
             </button>
-          )}
+          ))}
         </div>
         <div
           role="tabpanel"
           id="profile-panel"
-          aria-labelledby={tab === 'info' ? 'info-tab' : 'notes-tab'}
+          aria-labelledby={tab + '-tab'}
           className="profile-panel"
         >
-          {tab === 'notes' && !self ? (
+          {tab === 'progress' ? (
+            <ProgressPanel
+              self={self}
+              studentId={student.id}
+              archived={archived}
+              csrfToken={csrfToken}
+            />
+          ) : tab === 'notes' && !self ? (
             <PrivateNotes
               studentId={student.id}
               csrfToken={csrfToken}

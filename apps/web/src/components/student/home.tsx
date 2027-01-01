@@ -9,6 +9,7 @@ import {
   Dumbbell,
   LockKeyhole,
   CalendarDays,
+  ChartNoAxesCombined,
 } from 'lucide-react';
 import {
   formatPersianDate,
@@ -216,6 +217,16 @@ export function StudentHome({ name }: { name: string }) {
           </div>
         </Link>
       </div>
+      <Link className="card progress-shortcut" href="/student/account?tab=progress">
+        <span className="icon-tile small">
+          <ChartNoAxesCombined size={20} />
+        </span>
+        <span>
+          <strong>روند پیشرفت</strong>
+          <small>اندازه‌های بدن، عکس‌ها و رکوردهای تمرین</small>
+        </span>
+        <ArrowLeft size={18} />
+      </Link>
       <section className="card recent-notices">
         <div>
           <h3>

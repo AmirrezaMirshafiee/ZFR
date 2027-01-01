@@ -5,3 +5,4 @@ export * from './billing';
 export * from './portal';
 export * from './management';
 export * from './workouts';
+export * from './progress';

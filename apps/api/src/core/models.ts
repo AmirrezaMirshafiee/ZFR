@@ -8,6 +8,7 @@ const userSchema = new Schema(
     permissions: { type: [String], default: [] },
     status: { type: String, enum: ['active', 'inactive', 'archived'], default: 'active' },
     mustChangePassword: { type: Boolean, default: true },
+    progressRevision: { type: Number, default: 0 },
     billingRevision: { type: Number, default: 0 },
     authVersion: { type: Number, default: 0 },
     archivedAt: Date,
@@ -59,20 +60,26 @@ export const Otp = model(
     requestedAt: { type: Date, default: Date.now },
   }),
 );
-export const PrivateFile = model(
-  'File',
-  new Schema(
-    {
-      ownerStudentId: { type: Schema.Types.ObjectId, index: true },
-      uploadedBy: { type: Schema.Types.ObjectId, required: true },
-      kind: { type: String, enum: ['receipt', 'pdf', 'avatar', 'media'], required: true },
-      key: { type: String, required: true, unique: true },
-      mime: { type: String, required: true },
-      size: { type: Number, required: true },
-    },
-    { timestamps: true },
-  ),
+const privateFileSchema = new Schema(
+  {
+    ownerStudentId: { type: Schema.Types.ObjectId, index: true },
+    uploadedBy: { type: Schema.Types.ObjectId, required: true },
+    kind: { type: String, enum: ['receipt', 'pdf', 'avatar', 'media', 'progress'], required: true },
+    key: { type: String, required: true, unique: true },
+    mime: { type: String, required: true },
+    size: { type: Number, required: true },
+    progressDate: String,
+    angle: { type: String, enum: ['front', 'side', 'back'] },
+    shared: Boolean,
+    revision: Number,
+  },
+  { timestamps: true },
 );
+privateFileSchema.index(
+  { ownerStudentId: 1, progressDate: -1, angle: 1 },
+  { unique: true, partialFilterExpression: { kind: 'progress' } },
+);
+export const PrivateFile = model('File', privateFileSchema);
 export const Outbox = model(
   'Outbox',
   new Schema(

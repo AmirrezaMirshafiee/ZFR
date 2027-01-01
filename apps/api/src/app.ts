@@ -1,3 +1,4 @@
+import { progressRouter } from './modules/progress/routes.js';
 import { workoutsRouter } from './modules/training/workouts.js';
 import { operations, reportFailure } from './core/operations.js';
 import { centerRouter } from './modules/notifications/center.js';
@@ -79,11 +80,13 @@ export function createApp(
   app.use('/api/v1/reports', reportsRouter());
   app.use('/api/v1/settings', studioRouter(config));
   app.use('/api/v1', billingRouter());
+  const storage = overrides.storage ?? createStorage(config);
+  app.use('/api/v1', progressRouter(storage));
   app.use('/api/v1', workoutsRouter());
   app.use('/api/v1', trainingRouter());
   app.use('/api/v1/me', studentTrainingRouter());
   app.use('/api/v1/notifications', centerRouter(), notificationRouter());
-  app.use('/api/v1/files', fileRouter(overrides.storage ?? createStorage(config)));
+  app.use('/api/v1/files', fileRouter(storage));
   app.use('/api/v1/students', studentsRouter());
   app.use('/api/v1/me/profile', selfProfileRouter());
   app.get('/api/v1/coach/overview', requirePermission('dashboard:read'), (req, res) =>

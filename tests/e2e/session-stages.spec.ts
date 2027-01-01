@@ -1,3 +1,4 @@
+import { checkProgress } from './progress';
 import { test, expect, type Page } from '@playwright/test';
 import { mkdir } from 'node:fs/promises';
 
@@ -14,7 +15,7 @@ test('coach assigns a staged session and only the intended member can open its g
   browser,
   baseURL,
 }, info) => {
-  test.setTimeout(180000);
+  test.setTimeout(300000);
   const mobile = info.project.name === 'mobile';
   const student = mobile ? '09120000014' : '09120000013';
   const title = 'جلسه کامل ' + info.project.name;
@@ -191,6 +192,7 @@ test('coach assigns a staged session and only the intended member can open its g
     await member.goto('/student/account');
     await expect(member.locator('#workout-history .run-report')).toHaveCount(1);
     expect((await (await other.request.get('/api/v1/me/workouts')).json()).total).toBe(0);
+    await checkProgress(page, member, other, info.project.name);
   } finally {
     await member.close();
     await other.close();

@@ -1102,10 +1102,22 @@ describe('training phase 4', () => {
     });
     const reports = '/api/v1/students/' + studentId + '/workouts';
     expect((await f.agent.get(reports)).body.total).toBe(0);
+    const mine = '/api/v1/me/progress/records';
+    expect((await s.get(mine).expect(200)).body.sessions).toBe(0);
     await edit(1, 'resume').expect(200);
     const finishes = await Promise.all([edit(2, 'finish'), edit(2, 'finish')]);
     expect(finishes.map((x) => x.status).sort()).toEqual([200, 409]);
     await edit(3, 'save').expect(409);
+    const pr = (await s.get(mine).expect(200)).body;
+    expect(pr).toMatchObject({
+      sessions: 1,
+      sets: 1,
+      records: [{ weight: { value: 42.5 }, count: { value: 12 } }],
+    });
+    expect(
+      (await f.agent.get('/api/v1/students/' + studentId + '/progress/records').expect(200)).body,
+    ).toEqual(pr);
+    expect((await other.get(mine).expect(200)).body.records).toEqual([]);
     expect((await s.get('/api/v1/me/dashboard')).body.resume).toBeNull();
     expect(
       (await f.agent.get(reports).query({ q: 'اسکوات' })).body.items[0].progress,
@@ -2752,6 +2764,20 @@ describe('phase 8 recovery and monitoring', () => {
       })
         .webp()
         .toBuffer();
+      const photoKey = 'progress/test-private.webp';
+      objects.set(photoKey, bytes);
+      await PrivateFile.create({
+        key: photoKey,
+        mime: 'image/webp',
+        size: bytes.length,
+        kind: 'progress',
+        ownerStudentId: source._id,
+        uploadedBy: source._id,
+        progressDate: tehranDate(),
+        angle: 'front',
+        shared: false,
+        revision: 0,
+      });
       const key = 'avatar/test-file.webp';
       objects.set(key, bytes);
       await PrivateFile.create({
@@ -2774,7 +2800,7 @@ describe('phase 8 recovery and monitoring', () => {
           return objects.get(k)!;
         },
       });
-      expect(copy.files).toBe(1);
+      expect(copy.files).toBe(2);
       const asset = join(folder, copy.id, 'asset-0');
       const file = await readFile(asset);
       expect(file.equals(bytes)).toBe(false);
@@ -2792,6 +2818,10 @@ describe('phase 8 recovery and monitoring', () => {
       await writeFile(asset, file);
       expect(await restoreBackup(config, copy.id, db, sink)).toEqual(copy);
       expect(restored.get(key)?.equals(bytes)).toBe(true);
+      expect(restored.get(photoKey)?.equals(bytes)).toBe(true);
+      expect(
+        await db.collection(PrivateFile.collection.name).findOne({ key: photoKey }),
+      ).toMatchObject({ kind: 'progress', shared: false, angle: 'front' });
       expect(await db.collection(User.collection.name).countDocuments({ _id: source._id })).toBe(1);
       expect(await db.collection(Session.collection.name).countDocuments()).toBe(0);
       await expect(restoreBackup(config, copy.id, db, sink)).rejects.toThrow(
@@ -2838,6 +2868,9 @@ describe('phase 8 recovery and monitoring', () => {
         'students/:id/notes',
         'students/:id/membership',
         'students/:id/workouts',
+        'students/:id/progress',
+        'students/:id/progress/records',
+        'students/:id/progress/photos/:id',
         'programs',
         'programs/:id',
         'programs/:id/versions',
@@ -2850,11 +2883,17 @@ describe('phase 8 recovery and monitoring', () => {
         'notifications/deliveries',
         'coach/overview',
       ],
-      put: ['settings', 'settings/studio'],
+      put: [
+        'settings',
+        'settings/studio',
+        'students/:id/progress/:id',
+        'students/:id/progress/:id/feedback',
+      ],
       patch: ['students/:id', 'programs/:id', 'exercises/:id'],
       post: [
         'students',
         'students/:id/notes',
+        'students/:id/progress',
         'students/:id/activate',
         'students/:id/deactivate',
         'students/:id/reset-password',
@@ -2882,6 +2921,9 @@ describe('phase 8 recovery and monitoring', () => {
         'me/programs',
         'me/versions/:id',
         'me/workouts',
+        'me/progress',
+        'me/progress/records',
+        'me/progress/photos/:id',
         'me/workouts/current',
         'me/membership',
         'me/payments',
@@ -2889,8 +2931,8 @@ describe('phase 8 recovery and monitoring', () => {
         'me/overview',
       ],
       patch: ['me/profile'],
-      post: ['me/payments', 'me/workouts'],
-      put: ['me/workouts/:id'],
+      post: ['me/payments', 'me/workouts', 'me/progress', 'me/progress/photos'],
+      put: ['me/workouts/:id', 'me/progress/:id', 'me/progress/photos/:id'],
     };
     for (const [routes, agent, auth] of [
       [adminRoutes, learner, learnerAuth],
@@ -2949,5 +2991,221 @@ describe('phase 8 recovery and monitoring', () => {
       Math.round(times[47]!),
     );
     expect(times).toHaveLength(50);
+  });
+});
+describe('progress and consent', () => {
+  async function people() {
+    const local = createApp(
+      loadConfig({ NODE_ENV: 'test', APP_ORIGIN: origin, MONGODB_URI: replica.getUri('zfr_test') }),
+      {
+        sms,
+        storage: {
+          ...storage,
+          async read(key) {
+            return objects.get(key)!;
+          },
+        },
+      },
+    );
+    const make = async (role: Role, mobile: string) => {
+      const account = await user(role, { mobile }),
+        agent = request.agent(local),
+        auth = await login(agent, mobile);
+      return {
+        id: String(account._id),
+        agent,
+        headers: { Origin: origin, 'X-ZFR-CSRF': auth.body.csrfToken },
+      };
+    };
+    const coach = await make('coach', '09123456001'),
+      student = await make('student', '09123456002'),
+      other = await make('student', '09123456003');
+    const mine = '/api/v1/me/progress',
+      path = '/api/v1/students/' + student.id + '/progress';
+    return { coach, student, other, mine, path };
+  }
+  it('checks ownership, simultaneous writes, revisions, reviews and archive locks', async () => {
+    const { coach, student, other, mine, path } = await people();
+    const data = { date: tehranDate(), values: { weightKg: 85.5, waistCm: 82 }, note: 'گزارش' };
+    const create = (body: unknown) =>
+      student.agent
+        .post(mine)
+        .set(student.headers)
+        .send(body as object);
+    await student.agent.post(mine).set('Origin', origin).send(data).expect(403);
+    await create({ ...data, studentId: other.id }).expect(422);
+    await create({ ...data, values: {} }).expect(422);
+    const writes = await Promise.all([create(data), create(data)]);
+    expect(writes.map((r) => r.status).sort()).toEqual([201, 409]);
+    const row = writes.find((r) => r.status === 201)!.body;
+    expect(row).toMatchObject({ ...data, author: 'student', editable: true, revision: 0 });
+    expect((await other.agent.get(mine).expect(200)).body.items).toEqual([]);
+    expect((await coach.agent.get(path).expect(200)).body.items[0].editable).toBe(false);
+    const item = mine + '/' + row.id,
+      review = path + '/' + row.id;
+    await other.agent.delete(item).set(other.headers).send({ revision: 0 }).expect(404);
+    await coach.agent
+      .put(review)
+      .set(coach.headers)
+      .send({ ...data, revision: 0 })
+      .expect(403);
+    await coach.agent.delete(review).set(coach.headers).send({ revision: 0 }).expect(403);
+    await coach.agent
+      .put(review + '/feedback')
+      .set(coach.headers)
+      .send({ feedback: 'خوب', revision: 0 })
+      .expect(200);
+    expect((await student.agent.get(mine)).body.items[0].feedback).toBe('خوب');
+    await student.agent
+      .put(item)
+      .set(student.headers)
+      .send({ ...data, revision: 0 })
+      .expect(409);
+    const edited = await student.agent
+      .put(item)
+      .set(student.headers)
+      .send({ ...data, revision: 1, values: { weightKg: 84 } })
+      .expect(200);
+    expect(edited.body).toMatchObject({ feedback: '', revision: 2, values: { weightKg: 84 } });
+    const earlier = await coach.agent
+      .post(path)
+      .set(coach.headers)
+      .send({ ...data, date: addDays(data.date, -1) })
+      .expect(201);
+    expect(earlier.body).toMatchObject({ editable: true, author: 'coach' });
+    await student.agent
+      .delete(mine + '/' + earlier.body.id)
+      .set(student.headers)
+      .send({ revision: 0 })
+      .expect(403);
+    await student.agent
+      .put(item)
+      .set(student.headers)
+      .send({ ...data, revision: 2, date: earlier.body.date })
+      .expect(409);
+    await student.agent.delete(item).set(student.headers).send({ revision: 2 }).expect(204);
+    await User.updateOne({ _id: student.id }, { status: 'archived', archivedAt: new Date() });
+    await coach.agent.post(path).set(coach.headers).send(data).expect(404);
+    expect((await coach.agent.get(path).expect(200)).body.items).toHaveLength(1);
+  });
+  it('keeps progress restricted even for assistants with file permissions', async () => {
+    const { path, mine } = await people();
+    const assistant = await user('assistant', {
+      mobile: '09123456004',
+      permissions: ['files:write', 'students:read'],
+    });
+    const agent = request.agent(app);
+    await login(agent, assistant.mobile);
+    for (const url of [path, mine, path + '/records', path + '/photos/' + assistant._id])
+      await agent.get(url).expect(403);
+  });
+  it('allows independent angles, prevents duplicate uploads and keeps sharing per photo', async () => {
+    const { coach, student, other, mine, path } = await people();
+    const bytes = await sharp({
+      create: { width: 20, height: 30, channels: 3, background: 'orange' },
+    })
+      .png()
+      .toBuffer();
+    const upload = (angle: string, shared: string) =>
+      student.agent
+        .post(mine + '/photos')
+        .set(student.headers)
+        .field('date', tehranDate())
+        .field('shared', shared)
+        .field('angle', angle)
+        .attach('file', bytes, 'x.png');
+    const writes = await Promise.all([upload('front', 'true'), upload('front', 'true')]);
+    expect(writes.map((r) => r.status).sort()).toEqual([201, 409]);
+    const front = writes.find((r) => r.status === 201)!.body;
+    const side = await upload('side', 'false').expect(201);
+    expect(objects.size).toBe(2);
+    expect((await coach.agent.get(path)).body.photos).toEqual([front]);
+    expect((await student.agent.get(mine)).body.photos).toHaveLength(2);
+    await coach.agent.get(path + '/photos/' + side.body.id).expect(404);
+    await other.agent
+      .put(mine + '/photos/' + side.body.id)
+      .set(other.headers)
+      .send({ revision: 0, shared: true })
+      .expect(409);
+    await other.agent
+      .delete(mine + '/photos/' + front.id)
+      .set(other.headers)
+      .send({ revision: 0 })
+      .expect(409);
+    await student.agent
+      .delete(mine + '/photos/' + front.id)
+      .set(student.headers)
+      .send({ revision: 1 })
+      .expect(409);
+    await coach.agent.get(path + '/photos/' + front.id).expect(200);
+  });
+  it('re-encodes photos, keeps them private, revokes reads and retries object deletion', async () => {
+    const { coach, student, other, mine, path } = await people();
+    const photo = await sharp({
+      create: { width: 24, height: 40, channels: 3, background: 'orange' },
+    })
+      .jpeg()
+      .withMetadata()
+      .toBuffer();
+    const upload = (buffer: Buffer, angle = 'front') =>
+      student.agent
+        .post(mine + '/photos')
+        .set(student.headers)
+        .field('date', tehranDate())
+        .field('angle', angle)
+        .attach('file', buffer, 'photo.jpg');
+    await upload(Buffer.from('<svg></svg>')).expect(422);
+    await upload(Buffer.alloc(5 * 1024 * 1024 + 20000)).expect(422);
+    await upload(photo, 'invalid').expect(422);
+    await student.agent
+      .post('/api/v1/files')
+      .set(student.headers)
+      .field('kind', 'progress')
+      .attach('file', photo, 'photo.jpg')
+      .expect(422);
+    const created = await upload(photo).expect(201);
+    const { id } = created.body;
+    expect(created.body).toMatchObject({ revision: 0, shared: false });
+    expect(created.body).not.toHaveProperty('key');
+    await upload(photo).expect(409);
+    const endpoint = '/photos/' + id,
+      own = mine + endpoint,
+      shared = path + endpoint;
+    const image = await student.agent.get(own).expect(200);
+    expect(image.headers['cache-control']).toContain('no-store');
+    const metadata = await sharp(image.body).metadata();
+    expect(metadata.format).toBe('webp');
+    expect(metadata.exif).toBeUndefined();
+    expect((await coach.agent.get(path)).body.photos).toEqual([]);
+    await coach.agent.get(shared).expect(404);
+    await other.agent.get(own).expect(404);
+    for (const url of ['url', 'content'])
+      for (const person of [student, coach, other])
+        await person.agent.get('/api/v1/files/' + id + '/' + url).expect(404);
+    const toggle = (revision: number, shared: boolean) =>
+      student.agent.put(own).set(student.headers).send({ revision, shared });
+    await toggle(0, true).expect(200);
+    await coach.agent.get(shared).expect(200);
+    await other.agent.get(own).expect(404);
+    expect((await coach.agent.get(path)).body.photos).toHaveLength(1);
+    await toggle(0, false).expect(409);
+    await toggle(1, false).expect(200);
+    await coach.agent.get(shared).expect(404);
+    await student.agent.delete(own).set(student.headers).send({ revision: 2 }).expect(204);
+    await student.agent.get(own).expect(404);
+    expect(objects.size).toBe(1);
+    await dispatchNext(
+      sms,
+      new Date(),
+      trainingJobs({
+        ...storage,
+        async remove() {
+          throw new Error('offline');
+        },
+      }),
+    );
+    expect(objects.size).toBe(1);
+    await dispatchNext(sms, new Date(Date.now() + 3600000), trainingJobs(storage));
+    expect(objects.size).toBe(0);
   });
 });

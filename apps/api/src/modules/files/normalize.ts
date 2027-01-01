@@ -16,7 +16,7 @@ let busy = 0;
 
 export async function normalizeUpload(
   input: Buffer,
-  kind: 'logo' | 'receipt' | 'media' | 'avatar',
+  kind: 'progress' | 'logo' | 'receipt' | 'media' | 'avatar',
 ) {
   if (!input.length || input.length > (kind === 'logo' ? 130 * 1024 : maxBytes))
     throw invalid('حجم فایل معتبر نیست.');

@@ -16,7 +16,7 @@ const exclusion = new Set([
   'agendaJobs',
 ]);
 const backupName = /^zfr-\d{13}-[0-9a-f]{16}$/;
-const assetName = /^(?:avatar|receipt|pdf|media)\/[a-zA-Z0-9-]+\.(?:webp|pdf)$/;
+const assetName = /^(?:avatar|receipt|pdf|media|progress)\/[a-zA-Z0-9-]+\.(?:webp|pdf)$/;
 type Part = { name: string; collection: string; count: number };
 type Asset = { name: string; key: string; mime: string; size: number };
 type Manifest = {

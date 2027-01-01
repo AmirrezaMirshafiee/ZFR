@@ -14,7 +14,7 @@ export function createStorage(config: Config): FileStorage {
   if (config.FILE_STORAGE === 'local') {
     const root = resolve(config.LOCAL_STORAGE_DIR);
     const path = (key: string) => {
-      if (!/^(?:avatar|receipt|media|pdf)\/[a-zA-Z0-9-]+\.[a-z]+$/.test(key))
+      if (!/^(?:avatar|receipt|media|pdf|progress)\/[a-zA-Z0-9-]+\.[a-z]+$/.test(key))
         throw new Error('INVALID_FILE_KEY');
       return resolve(root, key);
     };

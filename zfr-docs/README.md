@@ -20,3 +20,5 @@
 [بانک حرکات، گرم‌کردن و سردکردن و آزمون چند حساب](phases/phase-9-training-library.md)
 
 [فاز ۱۰، اجرای جلسه، گزارش تمرین و تسویه بدهی](phases/phase-10-workout-execution.md)
+
+[فاز ۱۱، اندازه‌ها، عکس‌های خصوصی و رکوردهای شخصی](phases/phase-11-progress.md)

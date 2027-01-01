@@ -13,6 +13,7 @@ import './portal.css';
 import './execution.css';
 import './management.css';
 import './feedback.css';
+import './progress.css';
 const estedad = localFont({
   src: '../../public/fonts/estedad.woff2',
   variable: '--font-estedad',

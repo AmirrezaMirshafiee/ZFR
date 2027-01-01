@@ -1,6 +1,8 @@
 import { createApi, type BaseQueryFn } from '@reduxjs/toolkit/query/react';
 import { api, ApiError, type RequestOptions } from '../lib/api';
 import type {
+  BodyProgress,
+  Performance,
   Operations,
   Workout,
   WorkoutState,
@@ -83,9 +85,11 @@ export const tags = [
   'Notifications',
   'MyPrograms',
   'Workouts',
+  'Progress',
 ] as const;
 type Tag = (typeof tags)[number];
 export function changes(path: string): Tag[] {
+  if (path.includes('/progress')) return ['Progress'];
   if (path === '/me/notification-preferences' || path === '/push/subscriptions')
     return ['Preferences'];
   if (path === '/settings/studio') return ['Studio'];
@@ -238,6 +242,16 @@ export const panelApi = createApi({
     myVersion: build.query<ProgramVersion, string>({
       query: (id) => url('/me/versions/' + id),
       providesTags: ['MyPrograms'],
+      keepUnusedDataFor: 0,
+    }),
+    bodyProgress: build.query<BodyProgress, string>({
+      query: (path) => ({ path }),
+      providesTags: ['Progress'],
+      keepUnusedDataFor: 0,
+    }),
+    personalRecords: build.query<Performance, string>({
+      query: (path) => ({ path: path + '/records' }),
+      providesTags: ['Workouts'],
       keepUnusedDataFor: 0,
     }),
     currentWorkout: build.query<WorkoutState, { versionId: string; dayId: string }>({

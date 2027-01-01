@@ -1,6 +1,6 @@
 import { Schema, model } from 'mongoose';
 import { AccessGrant, Version } from '../training/models.js';
-import { Router } from 'express';
+import { Router, type RequestHandler } from 'express';
 import multer from 'multer';
 import { normalizeUpload } from './normalize.js';
 import { randomUUID } from 'node:crypto';
@@ -30,22 +30,38 @@ const uploadSchema = z.strictObject({
   kind: z.enum(['receipt', 'avatar', 'media']),
   ownerStudentId: objectId.optional(),
 });
-const upload = multer({
-  storage: multer.memoryStorage(),
-  limits: {
-    // Multer stops when the boundary is reached. The normalizer enforces the inclusive limit.
-    fileSize: 5 * 1024 * 1024 + 1,
-    files: 1,
-    fields: 2,
-    fieldSize: 100,
-    fieldNameSize: 48,
-    parts: 4,
-    headerPairs: 32,
-  },
-});
+export function receiveImageUpload(fields = 2): RequestHandler {
+  const upload = multer({
+    storage: multer.memoryStorage(),
+    limits: {
+      // Multer stops when the boundary is reached. The normalizer enforces the inclusive limit.
+      fileSize: 5 * 1024 * 1024 + 1,
+      files: 1,
+      fields,
+      fieldSize: 100,
+      fieldNameSize: 48,
+      parts: fields + 2,
+      headerPairs: 32,
+    },
+  });
+  const receive = upload.single('file');
+  return (req, res, next) => {
+    if (!req.is('multipart/form-data'))
+      throw new AppError(415, 'INVALID_UPLOAD', 'قالب ارسال فایل معتبر نیست.');
+    if (Number(req.get('content-length')) > 5 * 1024 * 1024 + 16384)
+      throw new AppError(422, 'VALIDATION', 'فایل باید حداکثر ۵ مگابایت باشد.');
+    receive(req, res, (error) =>
+      next(
+        error && !(error instanceof multer.MulterError)
+          ? new AppError(422, 'INVALID_UPLOAD', 'فایل یا فرم بارگذاری ناقص است.')
+          : error,
+      ),
+    );
+  };
+}
 export function fileRouter(storage: FileStorage) {
   const router = Router();
-  const receive = upload.single('file');
+
   router.post(
     '/',
     csrf,
@@ -54,18 +70,9 @@ export function fileRouter(storage: FileStorage) {
       const user = principal(req).user;
       if (user.role === 'assistant' && !user.permissions.includes('files:write'))
         throw new AppError(403, 'FORBIDDEN', 'اجازه بارگذاری ندارید.');
-      if (!req.is('multipart/form-data'))
-        throw new AppError(415, 'INVALID_UPLOAD', 'قالب ارسال فایل معتبر نیست.');
-      if (Number(req.get('content-length')) > 5 * 1024 * 1024 + 16384)
-        throw new AppError(422, 'VALIDATION', 'فایل باید حداکثر ۵ مگابایت باشد.');
-      receive(req, res, (error) =>
-        next(
-          error && !(error instanceof multer.MulterError)
-            ? new AppError(422, 'INVALID_UPLOAD', 'فایل یا فرم بارگذاری ناقص است.')
-            : error,
-        ),
-      );
+      next();
     },
+    receiveImageUpload(),
     async (req, res) => {
       const body = uploadSchema.parse(req.body),
         user = principal(req).user;
@@ -115,7 +122,8 @@ export function fileRouter(storage: FileStorage) {
     if (user.role === 'assistant' && !user.permissions.includes('files:read'))
       throw new AppError(403, 'FORBIDDEN', 'اجازه دریافت فایل ندارید.');
     const file = await PrivateFile.findById(parsed.data);
-    if (!file) throw new AppError(404, 'NOT_FOUND', 'فایل پیدا نشد.');
+    // Progress photos require a fresh sharing check on every read, including S3.
+    if (!file || file.kind === 'progress') throw new AppError(404, 'NOT_FOUND', 'فایل پیدا نشد.');
     if (user.role === 'assistant' && file.kind === 'receipt')
       throw new AppError(403, 'FORBIDDEN', 'دسترسی به رسید مجاز نیست.');
     if (user.role === 'student') {

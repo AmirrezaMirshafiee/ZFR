@@ -22,6 +22,7 @@ export function useCommand() {
       if (
         path.startsWith('/auth/') ||
         path.startsWith('/files') ||
+        path.includes('/progress') ||
         path.startsWith('/push/') ||
         path === '/settings' ||
         path === '/settings/studio' ||

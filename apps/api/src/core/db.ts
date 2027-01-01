@@ -1,3 +1,4 @@
+import { BodyMeasurement } from '../modules/progress/models.js';
 import { WorkoutLog } from '../modules/training/workout-model.js';
 import { SmsDaily } from './operations.js';
 import { Studio } from '../modules/settings/studio.js';
@@ -28,6 +29,7 @@ export async function connectDb(uri: string) {
     [
       Preference,
       WorkoutLog,
+      BodyMeasurement,
       Subscription,
       DownloadLog,
       Settings,

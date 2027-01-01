@@ -9,6 +9,13 @@ import type { FileStorage } from '../files/routes.js';
 export function trainingJobs(storage: FileStorage) {
   return {
     async handle(event: string, payload: unknown) {
+      if (event === 'progress.remove') {
+        const { key } = z
+          .strictObject({ key: z.string().regex(/^progress\/[a-f0-9-]{36}\.webp$/) })
+          .parse(payload);
+        await storage.remove(key);
+        return;
+      }
       const { versionId } = z.object({ versionId: objectIdSchema }).parse(payload);
       if (event === 'pdf.generate') {
         await generateVersionPdf(versionId, storage);

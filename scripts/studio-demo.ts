@@ -195,9 +195,38 @@ try {
     }).expect(201);
     const next = '/' + draft.body.id;
     const ready = await post(next + '/ready', { revision: draft.body.revision }).expect(200);
-    await post(next + '/publish', { revision: ready.body.revision }).expect(200);
+    const published = await post(next + '/publish', { revision: ready.body.revision }).expect(200);
+    return published.body.version.id;
   }
-  await publish(0);
+  const versionId = await publish(0);
+  // Only synthetic demo data. Leave today free for the student's own measurements.
+  const profile = '/students/' + students[0]!._id + '/progress';
+  for (const [i, weightKg] of [69.4, 69.1, 69.3, 68.7, 68.4, 68.1].entries())
+    await coachPost(profile, {
+      date: addDays(today, -36 + i * 7),
+      values: { weightKg, waistCm: 78 - i * 0.5, armCm: 28 + i * 0.2 },
+    }).expect(201);
+  const learner = request.agent(app);
+  const learnerLogin = await learner
+    .post('/api/v1/auth/login')
+    .set('Origin', config.APP_ORIGIN)
+    .send({ mobile: students[0]!.mobile, password })
+    .expect(200);
+  const headers = { Origin: config.APP_ORIGIN, 'X-ZFR-CSRF': learnerLogin.body.csrfToken };
+  const workout = await learner
+    .post('/api/v1/me/workouts')
+    .set(headers)
+    .send({ versionId, dayId: 'sample' })
+    .expect(201);
+  const { id, revision, progress } = workout.body;
+  progress.sets[2] = ['8', '10', '12'].map((kg) => ({ kg, done: true, reps: '10' }));
+  progress.sets[3][0] = { kg: '20', reps: '12', done: true };
+  await learner
+    .put('/api/v1/me/workouts/' + id)
+    .set(headers)
+    .send({ revision, action: 'finish', progress })
+    .expect(200);
+  await learner.post('/api/v1/auth/logout').set(headers).send({}).expect(204);
   // Advance just this fixture from a granted program to an expired membership.
   const old = await BillingPeriod.create({
     studentId: students[3]!._id,
