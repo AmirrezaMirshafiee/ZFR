@@ -1,3 +1,4 @@
+import { currentFreeze, finishDueFreezes } from './freeze.js';
 import { getStudio } from '../settings/studio.js';
 import mongoose from 'mongoose';
 import { addDays, tehranDate } from '@zfr/shared';
@@ -7,6 +8,7 @@ import { notify } from '../notifications/notify.js';
 
 export async function scheduleReminders(now = new Date()) {
   const today = tehranDate(now);
+  await finishDueFreezes(today);
   await BillingPeriod.updateMany(
     { status: 'active', endDate: { $lt: today } },
     { $set: { status: 'expired' } },
@@ -25,7 +27,14 @@ export async function scheduleReminders(now = new Date()) {
         role: 'student',
         status: 'active',
       }).session(session);
-      if (!user) return;
+      if (
+        !user ||
+        (await currentFreeze(String(user._id), today, session)) ||
+        !(await BillingPeriod.exists({ _id: candidate._id, endDate: candidate.endDate }).session(
+          session,
+        ))
+      )
+        return;
       if (
         await BillingPeriod.exists({
           studentId: user._id,
@@ -42,13 +51,14 @@ export async function scheduleReminders(now = new Date()) {
         user._id,
         'membership.reminder',
         message,
-        'renewal:' + candidate._id + ':d' + days,
+        'renewal:' + candidate._id + ':d' + days + ':' + candidate.endDate,
         {
           name: user.name,
           mobile: user.mobile,
           template: 'membership-reminder',
           periodId: String(candidate._id),
           reminderDate: today,
+          periodEnd: candidate.endDate,
         },
       );
     });

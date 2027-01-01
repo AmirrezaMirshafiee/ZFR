@@ -18,7 +18,7 @@ import {
   type ReportRow,
 } from '@zfr/shared';
 import { byName, listQuery } from '../../core/list.js';
-import { BillingPeriod, PaymentModel } from '../billing/models.js';
+import { BillingPeriod, PaymentModel, MembershipFreeze } from '../billing/models.js';
 import { StudentProfile } from '../students/models.js';
 import { AccessGrant, Assignment, Notification, Version } from '../training/models.js';
 import { Audit } from '../../core/models.js';
@@ -87,7 +87,7 @@ async function payments(from: string, to: string, debtors = false, filter?: stri
   return rows;
 }
 async function students(today: string) {
-  const [people, terms, programs] = await Promise.all([
+  const [people, terms, programs, holds] = await Promise.all([
     StudentProfile.find({ archivedAt: null }).select('userId name type createdAt').lean(),
     BillingPeriod.aggregate<{ _id: string; through: string }>([
       { $group: { _id: '$studentId', through: { $max: '$endDate' } } },
@@ -111,14 +111,20 @@ async function students(today: string) {
       { $match: { $expr: { $in: ['$studentId', '$access.studentId'] } } },
       { $group: { _id: '$studentId' } },
     ]),
+    MembershipFreeze.find({ open: true, dueOn: { $gt: today } })
+      .select('studentId status resumeDate')
+      .lean(),
   ]);
+  const holdByStudent = new Map(holds.map((row) => [String(row.studentId), row]));
   const through = new Map(terms.map((t) => [String(t._id), t.through]));
   const current = new Set(programs.map((p) => String(p._id)));
   return people.map((s) => {
     const id = String(s.userId),
       end = through.get(id) || null,
-      state = membershipState(today, end);
-    const flags = [s.type, state];
+      hold = holdByStudent.get(id),
+      state = hold?.status === 'frozen' ? 'frozen' : membershipState(today, end);
+    const flags: string[] = [s.type, state];
+    if (hold?.status === 'pending') flags.push('freezeRequested');
     if (state === 'expiring') flags.push('active');
     if (!current.has(id)) flags.push('missing');
     return {
@@ -130,6 +136,10 @@ async function students(today: string) {
         label: membershipLabels[state],
         detail: [
           studentTypeLabels[s.type],
+          hold
+            ? (hold.status === 'pending' ? 'درخواست فریز تا ' : 'بازگشت ') +
+              formatPersianDate(hold.resumeDate)
+            : '',
           end ? 'تا ' + formatPersianDate(end) : '',
           !current.has(id) ? 'بدون برنامه جاری' : '',
         ]
@@ -300,6 +310,8 @@ export async function dashboard(userId: string): Promise<Dashboard> {
       active: count('active'),
       expired: count('expired'),
       expiring: count('expiring'),
+      frozen: count('frozen'),
+      freezeRequested: count('freezeRequested'),
       missing: count('missing'),
       online: count('online'),
       in_person: count('in_person'),

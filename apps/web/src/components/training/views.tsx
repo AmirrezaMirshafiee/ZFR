@@ -102,7 +102,14 @@ export function StudentPrograms() {
         </div>
       </div>
       {dashboard.isLoading && <Skeleton shape="detail" />}
-      {dashboard.currentData?.locked && <LockedProgram payment={dashboard.currentData.payment} />}
+      {dashboard.currentData?.membership.resumeDate ? (
+        <Link href="/student/payments#membership-freeze" className="card freeze-banner">
+          عضویت فریز است. بازگشت در {formatPersianDate(dashboard.currentData.membership.resumeDate)}{' '}
+          · مدیریت فریز
+        </Link>
+      ) : (
+        dashboard.currentData?.locked && <LockedProgram payment={dashboard.currentData.payment} />
+      )}
       <ListControls
         list={list}
         busy={r.loading}
@@ -263,6 +270,14 @@ export function Notifications({
                     : 'پرداخت و عضویت'}
             </span>
             <p>{n.message}</p>
+            {n.type === 'membership.freeze' && n.studentId && (
+              <Link
+                className="text-link"
+                href={'/coach/students/' + n.studentId + '#membership-freeze'}
+              >
+                بررسی فریز عضویت
+              </Link>
+            )}
             {n.type === 'workout.completed' && n.studentId && (
               <Link
                 className="text-link"

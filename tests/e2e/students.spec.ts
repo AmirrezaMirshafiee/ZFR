@@ -36,10 +36,43 @@ test('coach creates and manages a student; student edits own profile without see
   await page.getByRole('link', { name: 'شاگرد جدید', exact: true }).click();
   await page.getByLabel('نام و نام خانوادگی').fill(name);
   await page.getByLabel('شماره موبایل').fill(mobile);
-  await page.getByLabel('نوع همکاری').selectOption('online');
+  const collaboration = page.getByLabel('نوع همکاری');
+  await collaboration.click();
+  const options = page.locator('.choice-menu:popover-open');
+  await expect(options.getByRole('option')).not.toHaveCount(0);
+  await options.getByRole('option', { name: 'آنلاین', exact: true }).click();
+  await expect(collaboration).toHaveValue('online');
+  await collaboration.focus();
+  await page.keyboard.press('Enter');
+  await expect(options).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(options).toHaveCount(0);
   await page.getByRole('button', { name: 'تاریخ تولد (شمسی)', exact: true }).click();
-  await page.getByRole('dialog').getByLabel('سال', { exact: true }).selectOption('1380');
-  await page.getByRole('dialog').getByLabel('ماه', { exact: true }).selectOption('0');
+  const calendar = page.getByRole('dialog').filter({ has: page.locator('.rdp-root') });
+  const years = calendar.getByLabel('سال', { exact: true });
+  if (testInfo.project.name === 'mobile') await years.tap();
+  else await years.click();
+  await expect(options).toBeVisible();
+  await noOverflow(page);
+  await page.screenshot({
+    path: 'output/previews/birth-year-' + testInfo.project.name + '.png',
+    scale: 'css',
+  });
+  await options.getByRole('searchbox').fill('۱۳۸۰');
+  await expect(options.getByRole('option')).toHaveCount(1);
+  await options.getByRole('option').click();
+  await expect(years).toHaveValue('1380');
+  await calendar.getByLabel('ماه', { exact: true }).click();
+  await expect(options.getByRole('option', { name: 'فروردین', exact: true })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(calendar).toBeVisible();
+  await expect(options).toHaveCount(0);
+  await calendar.getByLabel('ماه', { exact: true }).click();
+  await options.getByRole('option', { name: 'فروردین', exact: true }).click();
+  await page.screenshot({
+    path: 'output/previews/birth-calendar-' + testInfo.project.name + '.png',
+    scale: 'css',
+  });
   await page.getByRole('button', { name: '15 فروردین 1380', exact: true }).click();
   await expect(page.locator('input[name=birthDate]')).toHaveValue('1380/01/15');
   await page.getByLabel('هدف تمرین').fill('افزایش قدرت');

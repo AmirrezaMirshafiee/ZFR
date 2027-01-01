@@ -2,6 +2,7 @@
 import { useId, useState, type ComponentProps, type ReactNode } from 'react';
 import { Eye, EyeOff, ChevronDown } from 'lucide-react';
 import { useFieldBinding } from './form';
+import { Choice } from './choice';
 import { cn } from '@/lib/utils';
 export function Field({
   label,
@@ -73,7 +74,7 @@ export function SelectField({
       <label htmlFor={id}>{label}</label>
       <div className={'select-wrap' + (icon ? ' has-icon' : '')}>
         {icon}
-        <select
+        <Choice
           id={id}
           {...props}
           {...binding}
@@ -86,7 +87,7 @@ export function SelectField({
           aria-describedby={validationError ? id + '-error' : undefined}
         >
           {children}
-        </select>
+        </Choice>
         <ChevronDown className="select-chevron" size={17} aria-hidden="true" />
       </div>
       {validationError && (

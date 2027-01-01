@@ -10,6 +10,7 @@ export type StudentDashboard = {
   resume?: { versionId: string; dayId: string; title: string; running: boolean } | null;
   membership: {
     status: Membership['status'];
+    resumeDate?: string | null;
     through: string | null;
     started: string | null;
     kind: Term['kind'] | null;

@@ -15,6 +15,7 @@ import {
   BillingPeriod,
   Notification,
 } from '../modules/training/models.js';
+import { MembershipFreeze } from '../modules/billing/models.js';
 import mongoose from 'mongoose';
 import { User, Session, Audit, RateBucket, Otp, PrivateFile, Outbox } from './models.js';
 import { StudentProfile, CoachNote } from '../modules/students/models.js';
@@ -30,6 +31,7 @@ export async function connectDb(uri: string) {
       Preference,
       WorkoutLog,
       BodyMeasurement,
+      MembershipFreeze,
       Subscription,
       DownloadLog,
       Settings,

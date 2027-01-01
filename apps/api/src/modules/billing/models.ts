@@ -70,3 +70,30 @@ period.index({ studentId: 1, startDate: 1 }, { unique: true });
 period.index({ paymentId: 1 }, { unique: true, sparse: true });
 period.index({ endDate: 1, studentId: 1 });
 export const BillingPeriod = model('BillingPeriod', period);
+
+const freeze = new Schema(
+  {
+    studentId: { type: Schema.Types.ObjectId, required: true },
+    periodId: { type: Schema.Types.ObjectId, required: true },
+    requestedOn: { type: String, required: true },
+    requestedBy: { type: String, enum: ['coach', 'student'], required: true },
+    status: {
+      type: String,
+      enum: ['pending', 'frozen', 'withdrawn', 'rejected', 'expired', 'resumed', 'completed'],
+      required: true,
+    },
+    open: { type: Boolean, required: true },
+    dueOn: { type: String, required: true },
+    resumeDate: { type: String, required: true },
+    startedOn: String,
+    closedOn: String,
+    reason: { type: String, required: true },
+    response: String,
+    days: { type: Number, default: 0 },
+  },
+  { timestamps: true },
+);
+freeze.index({ studentId: 1 }, { unique: true, partialFilterExpression: { open: true } });
+freeze.index({ studentId: 1, createdAt: -1 });
+freeze.index({ open: 1, dueOn: 1 });
+export const MembershipFreeze = model('MembershipFreeze', freeze);

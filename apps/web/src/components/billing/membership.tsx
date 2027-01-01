@@ -1,4 +1,5 @@
 'use client';
+import { FreezePanel } from './freeze';
 import Link from 'next/link';
 import { CalendarDays, ArrowLeft } from 'lucide-react';
 import { formatPersianDate, membershipLabels, type Membership } from '@zfr/shared';
@@ -26,8 +27,22 @@ export function MembershipStatus({ info }: { info: Membership }) {
     </div>
   );
 }
-export function MembershipSummary({ studentId }: { studentId: string }) {
-  const r = resource(panelApi.useMembershipQuery(studentId));
+export function MembershipSummary({
+  studentId,
+  csrfToken,
+  archived,
+}: {
+  studentId: string;
+  csrfToken: string;
+  archived: boolean;
+}) {
+  const r = resource(
+    panelApi.useMembershipQuery(studentId, {
+      pollingInterval: 30000,
+      skipPollingIfUnfocused: true,
+      refetchOnFocus: true,
+    }),
+  );
   if (!r.data) return <LoadState shape="form" error={r.error} reload={r.reload} />;
   return (
     <section className="card term-summary">
@@ -38,6 +53,13 @@ export function MembershipSummary({ studentId }: { studentId: string }) {
       >
         {studentId === 'me' ? 'تمدید و سوابق پرداخت' : 'مدیریت پرداخت‌ها'} <ArrowLeft size={16} />
       </Link>
+      <FreezePanel
+        info={r.data}
+        studentId={studentId}
+        csrfToken={csrfToken}
+        archived={archived}
+        reload={r.reload}
+      />
     </section>
   );
 }

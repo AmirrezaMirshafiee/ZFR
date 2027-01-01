@@ -70,7 +70,12 @@ export type Workout = {
   movements: { name: string; unit?: string; exerciseId: string | null; stage: string }[];
   blocks: { title: string; format: WodBlock['format'] }[];
 };
-export type WorkoutState = { open: Workout | null; previous: Workout | null; available: boolean };
+export type WorkoutState = {
+  resumeDate?: string | null;
+  open: Workout | null;
+  previous: Workout | null;
+  available: boolean;
+};
 export const hasScore = (s: Score) =>
   [s.rounds, s.reps, s.seconds, s.kg].some((v) => Number(v) > 0);
 export const hasResult = (v: Progress) =>

@@ -217,7 +217,6 @@ function StudioForm({ initial, csrfToken }: { initial: StudioSettings; csrfToken
             required
             name="defaultDuration"
             inputMode="numeric"
-            maxLength={2}
             defaultValue={values.defaultDuration}
             hint="برای شاگردان جدید، بین ۱ تا ۲۴ ماه"
           />

@@ -3,7 +3,7 @@ import type { SmsAdapter } from './sms.js';
 import { Notification } from '../training/models.js';
 import { tehranDate } from '@zfr/shared';
 import { User } from '../../core/models.js';
-import { BillingPeriod } from '../billing/models.js';
+import { BillingPeriod, MembershipFreeze } from '../billing/models.js';
 export const Delivery = model(
   'NotificationDelivery',
   new Schema(
@@ -26,7 +26,13 @@ export const Delivery = model(
   ),
 );
 export async function stillEligible(
-  payload: { userId?: string; mobile?: string; periodId?: string; reminderDate?: string },
+  payload: {
+    userId?: string;
+    mobile?: string;
+    periodId?: string;
+    reminderDate?: string;
+    periodEnd?: string;
+  },
   now: Date,
 ) {
   if (!payload.userId) return true;
@@ -38,8 +44,20 @@ export async function stillEligible(
   if (!user) return false;
   if (!payload.periodId) return true;
   if (payload.reminderDate !== tehranDate(now)) return false;
+  if (
+    await MembershipFreeze.exists({
+      studentId: user._id,
+      status: 'frozen',
+      resumeDate: { $gt: tehranDate(now) },
+    })
+  )
+    return false;
   const latest = await BillingPeriod.findOne({ studentId: user._id }).sort({ endDate: -1 });
-  return String(latest?._id) === payload.periodId && latest?.status === 'active';
+  return (
+    String(latest?._id) === payload.periodId &&
+    latest?.status === 'active' &&
+    (!payload.periodEnd || payload.periodEnd === latest.endDate)
+  );
 }
 
 // A provider accepting the request does not prove that the carrier delivered it.

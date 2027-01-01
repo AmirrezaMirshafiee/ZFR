@@ -164,7 +164,7 @@ export function useFieldBinding(props: {
           name === 'fee'
             ? /^(?:[0-9]+|[0-9]{1,3}(?:[,٬][0-9]{3})+)$/
             : name === 'defaultDuration'
-              ? /^[0-9]+$/
+              ? /^[0-9]{1,2}$/
               : /^[0-9]+(?:[.][0-9]+)?$/;
         if (!numeric.test(normalized)) return 'قالب عدد معتبر نیست.';
         const n = Number(normalized.replace(/[,٬]/g, ''));

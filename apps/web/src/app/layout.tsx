@@ -14,6 +14,8 @@ import './execution.css';
 import './management.css';
 import './feedback.css';
 import './progress.css';
+import './choices.css';
+import './freeze.css';
 const estedad = localFont({
   src: '../../public/fonts/estedad.woff2',
   variable: '--font-estedad',

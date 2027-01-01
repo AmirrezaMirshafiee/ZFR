@@ -3,6 +3,7 @@ import { configuredSmsSender } from './modules/settings/studio.js';
 import { monitored } from './core/operations.js';
 import { makeBackup } from './core/backup.js';
 import { createPushSender } from './modules/notifications/push.js';
+import { finishDueFreezes } from './modules/billing/freeze.js';
 import { scheduleReminders } from './modules/billing/reminders.js';
 import { TIME_ZONE } from '@zfr/shared';
 import { Agenda } from 'agenda';
@@ -53,7 +54,15 @@ agenda.define(
   },
   { concurrency: 1, lockLifetime: 120000 },
 );
+agenda.define(
+  'billing.resume',
+  async () => {
+    await finishDueFreezes();
+  },
+  { concurrency: 1 },
+);
 await agenda.start();
+await agenda.every('1 minute', 'billing.resume');
 if (sms.available && sms.blockedIds) await agenda.every('1 minute', 'sms.reports');
 if (config.BACKUP_DIR)
   await agenda.every('0 2 * * *', 'backup.nightly', undefined, {

@@ -6,3 +6,4 @@ export * from './portal';
 export * from './management';
 export * from './workouts';
 export * from './progress';
+export * from './freeze';

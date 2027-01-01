@@ -76,13 +76,15 @@ function TermRing({ term }: { term: StudentDashboard['membership'] }) {
       </div>
       <div>
         <h3>
-          {term.status === 'none'
-            ? 'بدون عضویت'
-            : term.status === 'expiring'
-              ? 'نزدیک پایان دوره'
-              : term.kind === 'free'
-                ? 'عضویت رایگان'
-                : 'عضویت ' + membershipLabels[term.status]}
+          {term.status === 'frozen'
+            ? 'عضویت فریز شده'
+            : term.status === 'none'
+              ? 'بدون عضویت'
+              : term.status === 'expiring'
+                ? 'نزدیک پایان دوره'
+                : term.kind === 'free'
+                  ? 'عضویت رایگان'
+                  : 'عضویت ' + membershipLabels[term.status]}
         </h3>
         <p className="muted">
           {term.through
@@ -91,7 +93,11 @@ function TermRing({ term }: { term: StudentDashboard['membership'] }) {
             : 'هنوز دوره‌ای ثبت نشده است.'}
         </p>
         <span className="text-link">
-          {term.remaining ? n(term.remaining) + ' روز تا پایان' : 'مشاهده شرایط دوره'}{' '}
+          {term.resumeDate
+            ? 'بازگشت ' + formatPersianDate(term.resumeDate)
+            : term.remaining
+              ? n(term.remaining) + ' روز تا پایان'
+              : 'مشاهده شرایط دوره'}{' '}
           <ArrowLeft size={15} />
         </span>
       </div>
@@ -139,16 +145,26 @@ export function StudentHome({ name }: { name: string }) {
           </span>
           <div>
             <h2>
-              {day?.title || active?.title || (locked ? 'منتظر تمدید عضویت' : 'منتظر شروع تمرین')}
+              {day?.title ||
+                active?.title ||
+                (term.resumeDate
+                  ? 'عضویت فریز شده'
+                  : locked
+                    ? 'منتظر تمدید عضویت'
+                    : 'منتظر شروع تمرین')}
             </h2>
             <p>
               {day
                 ? active!.title + (day.isRest ? '' : ' · ' + n(day.count) + ' حرکت')
                 : active
                   ? 'برای امروز جلسه‌ای زمان‌بندی نشده است.'
-                  : locked
-                    ? 'وضعیت پرداخت را در بخش تمدید ببینید.'
-                    : 'جلسه‌های تمرین پس از انتشار و فعال شدن دوره اینجا نمایش داده می‌شوند.'}
+                  : term.resumeDate
+                    ? 'از تاریخ ' +
+                      formatPersianDate(term.resumeDate) +
+                      ' می‌توانید تمرین را ثبت کنید.'
+                    : locked
+                      ? 'وضعیت پرداخت را در بخش تمدید ببینید.'
+                      : 'جلسه‌های تمرین پس از انتشار و فعال شدن دوره اینجا نمایش داده می‌شوند.'}
             </p>
           </div>
           <Button asChild size="small" variant="accent">
@@ -180,7 +196,14 @@ export function StudentHome({ name }: { name: string }) {
           </span>
         </Link>
       )}
-      {locked && <LockedProgram payment={payment} />}
+      {term.resumeDate ? (
+        <Link className="card freeze-banner" href="/student/payments#membership-freeze">
+          عضویت تا روز بازگشت در {formatPersianDate(term.resumeDate)} فریز است. برنامه‌های قبلی قابل
+          مشاهده‌اند. مدیریت فریز ←
+        </Link>
+      ) : (
+        locked && <LockedProgram payment={payment} />
+      )}
       <div className="student-metrics">
         <TermRing term={term} />
         <Link href="/student/payments" className="card last-payment">

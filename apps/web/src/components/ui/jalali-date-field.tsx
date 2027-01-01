@@ -2,11 +2,27 @@
 import { useId, useState } from 'react';
 import { DayPicker } from '@daypicker/persian';
 import { useFormContext } from 'react-hook-form';
-import { CalendarDays } from 'lucide-react';
+import type { DropdownProps } from '@daypicker/react';
+import { Choice } from './choice';
+import { ChevronDown, CalendarDays } from 'lucide-react';
 import { toJalaliInput, tehranDate, formatPersianDate, jalaliMonths } from '@zfr/shared';
 import { Dialog } from './dialog';
 import { Button } from './button';
 import { useFieldBinding } from './form';
+function CalendarChoice({ options, ...props }: DropdownProps) {
+  return (
+    <span className="select-wrap calendar-choice">
+      <Choice {...props} className="select-input">
+        {options?.map(({ value, label, disabled }) => (
+          <option key={value} value={value} disabled={disabled}>
+            {label}
+          </option>
+        ))}
+      </Choice>
+      <ChevronDown className="select-chevron" size={16} aria-hidden="true" />
+    </span>
+  );
+}
 const asDate = (date: string) => new Date(`${date}T12:00:00+03:30`);
 export function JalaliDateField({
   defaultValue = null,
@@ -78,6 +94,7 @@ export function JalaliDateField({
             if (selected) choose(tehranDate(selected));
           }}
           captionLayout="dropdown"
+          components={{ Dropdown: CalendarChoice }}
           navLayout="after"
           timeZone="Asia/Tehran"
           dir="rtl"

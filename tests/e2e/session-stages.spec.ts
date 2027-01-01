@@ -1,3 +1,4 @@
+import { checkFreeze } from './freeze';
 import { checkProgress } from './progress';
 import { test, expect, type Page } from '@playwright/test';
 import { mkdir } from 'node:fs/promises';
@@ -193,6 +194,7 @@ test('coach assigns a staged session and only the intended member can open its g
     await expect(member.locator('#workout-history .run-report')).toHaveCount(1);
     expect((await (await other.request.get('/api/v1/me/workouts')).json()).total).toBe(0);
     await checkProgress(page, member, other, info.project.name);
+    await checkFreeze(page, member, other, version.id, info.project.name);
   } finally {
     await member.close();
     await other.close();

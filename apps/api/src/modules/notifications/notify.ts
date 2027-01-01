@@ -16,6 +16,7 @@ export async function notify(
     template: string;
     periodId?: string;
     reminderDate?: string;
+    periodEnd?: string;
   },
   versionId?: Types.ObjectId,
   recipientName = sms?.name,
@@ -35,7 +36,9 @@ export async function notify(
   );
   if (!result.upsertedId) return;
   const prefs = await Preference.findOne({ userId }).session(session);
-  const reminder = sms?.periodId ? { periodId: sms.periodId, reminderDate: sms.reminderDate } : {};
+  const reminder = sms?.periodId
+    ? { periodId: sms.periodId, reminderDate: sms.reminderDate, periodEnd: sms.periodEnd }
+    : {};
   if (prefs?.push) {
     const devices = await Subscription.find({ userId, expiresAt: { $gt: new Date() } })
       .select('_id')

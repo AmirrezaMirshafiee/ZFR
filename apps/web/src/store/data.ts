@@ -89,6 +89,8 @@ export const tags = [
 ] as const;
 type Tag = (typeof tags)[number];
 export function changes(path: string): Tag[] {
+  if (path.endsWith('/freezes'))
+    return ['Membership', 'Students', 'Payments', 'MyPrograms', 'Workouts', 'Notifications'];
   if (path.includes('/progress')) return ['Progress'];
   if (path === '/me/notification-preferences' || path === '/push/subscriptions')
     return ['Preferences'];
@@ -256,6 +258,7 @@ export const panelApi = createApi({
     }),
     currentWorkout: build.query<WorkoutState, { versionId: string; dayId: string }>({
       query: (p) => url('/me/workouts/current', p),
+      providesTags: ['Membership'],
       keepUnusedDataFor: 0,
     }),
     workoutHistory: build.query<Page<Workout>, { studentId: string; params: QueryParams }>({

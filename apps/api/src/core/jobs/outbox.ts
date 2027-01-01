@@ -23,6 +23,7 @@ const smsPayload = z.object({
   userId: z.string().optional(),
   periodId: z.string().optional(),
   reminderDate: z.string().optional(),
+  periodEnd: z.string().optional(),
   parameters: z.record(z.string(), z.string()),
 });
 export type JobHandlers = {

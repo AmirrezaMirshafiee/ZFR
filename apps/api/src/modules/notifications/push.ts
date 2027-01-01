@@ -140,6 +140,7 @@ const pushJob = z.object({
   notificationId: objectIdSchema,
   periodId: objectIdSchema.optional(),
   reminderDate: z.string().optional(),
+  periodEnd: z.string().optional(),
 });
 export async function sendPush(input: unknown, now: Date, send: PushSender) {
   const job = pushJob.parse(input);

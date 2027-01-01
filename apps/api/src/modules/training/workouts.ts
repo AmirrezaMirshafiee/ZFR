@@ -21,6 +21,7 @@ import { AppError } from '../../core/errors.js';
 import { User } from '../../core/models.js';
 import { listQuery, search, order, pageResult } from '../../core/list.js';
 import { AccessGrant, BillingPeriod, Version, Notification } from './models.js';
+import { currentFreeze } from '../billing/freeze.js';
 import { lockStudent } from '../billing/service.js';
 
 import { WorkoutLog } from './workout-model.js';
@@ -59,7 +60,9 @@ async function context(
   const day = program?.days?.find((d) => d.id === dayId);
   if (!version || !program || !day) throw missing();
   const today = tehranDate();
+  const hold = await currentFreeze(studentId, today, session);
   const available =
+    !hold &&
     !day.isRest &&
     trainingItems(day).length > 0 &&
     version.status === 'published' &&
@@ -73,7 +76,7 @@ async function context(
     }).session(session));
   if (!available && session)
     throw new AppError(403, 'WORKOUT_LOCKED', 'برای ثبت تمرین، جلسه و عضویت باید فعال باشند.');
-  return { day, program, available };
+  return { day, program, available, resumeDate: hold?.resumeDate ?? null };
 }
 export function workoutsRouter() {
   const r = Router(),
@@ -82,7 +85,7 @@ export function workoutsRouter() {
   r.get('/me/workouts/current', student, async (req, res) => {
     const studentId = principal(req).user.id,
       keys = { studentId, ...startWorkoutSchema.parse(req.query) };
-    const { available, day } = await context(studentId, keys.versionId, keys.dayId);
+    const { available, day, resumeDate } = await context(studentId, keys.versionId, keys.dayId);
     const open = await WorkoutLog.findOne({ ...keys, open: true });
     const exerciseIds = trainingItems(day)
       .map((i) => i.exerciseId)
@@ -94,6 +97,7 @@ export function workoutsRouter() {
     }).sort({ finishedAt: -1, _id: -1 });
     res.json({
       available,
+      resumeDate,
       open: open ? view(open) : null,
       previous: previous ? view(previous) : null,
     });
@@ -158,6 +162,7 @@ export function workoutsRouter() {
       id = objectIdSchema.parse(req.params.id);
     const { revision, action, progress } = editWorkoutSchema.parse(req.body);
     const updated = await mongoose.connection.transaction(async (session) => {
+      await lockStudent(user.id, session);
       const log = await WorkoutLog.findOne({ _id: id, studentId: user.id }).session(session);
       if (!log) throw missing();
       if (!log.open || revision !== log.revision)

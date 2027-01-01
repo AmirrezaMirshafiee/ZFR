@@ -98,8 +98,14 @@ test('coach reports reconcile, download and update unread messages across tabs',
     page.getByRole('dialog').getByRole('button', { name: 'ذخیره تنظیمات' }),
   ).toBeVisible();
   await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
   const duration = page.getByLabel('مدت دوره پیش‌فرض (ماه)');
+  await duration.fill('۱۲۰');
+  await expect(duration).toHaveValue('۱۲۰');
+  await duration.blur();
+  await expect(duration).toHaveAttribute('aria-invalid', 'true');
   await duration.fill('۲۵');
+  await expect(duration).toHaveValue('۲۵');
   await page.getByRole('button', { name: 'ذخیره تنظیمات تیم' }).click();
   await expect(duration).toHaveAttribute('aria-invalid', 'true');
   await duration.fill('۱');

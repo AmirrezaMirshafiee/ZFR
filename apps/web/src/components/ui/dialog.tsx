@@ -43,7 +43,7 @@ export function Dialog({
             }
           }}
           onEscapeKeyDown={(e) => {
-            if (busy) e.preventDefault();
+            if (busy || document.querySelector('.choice-menu')) e.preventDefault();
           }}
           onPointerDownOutside={(e) => {
             if (busy) e.preventDefault();

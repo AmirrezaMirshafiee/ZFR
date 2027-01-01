@@ -473,7 +473,11 @@ export function StudentDetail({
             />
           ) : (
             <div className="profile-info-grid">
-              <MembershipSummary studentId={self ? 'me' : student.id} />
+              <MembershipSummary
+                archived={archived}
+                csrfToken={csrfToken}
+                studentId={self ? 'me' : student.id}
+              />
               <WorkoutHistory studentId={self ? 'me' : student.id} />
               <section className="card">
                 <h2>اطلاعات فردی</h2>

@@ -1,0 +1,224 @@
+.select-wrap select.select-input {
+  width: 100%;
+  min-width: 0;
+  border-radius: 12px;
+  color: var(--text);
+  font-family: inherit;
+  font-weight: 550;
+  background-color: var(--control);
+  transition:
+    background-color 0.15s,
+    border-color 0.15s,
+    box-shadow 0.15s;
+}
+.select-wrap select[aria-expanded='true'] {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 15%, transparent);
+  background-color: var(--surface);
+}
+.select-wrap .select-chevron {
+  transition: transform 0.18s;
+}
+.select-wrap:has([aria-expanded='true']) .select-chevron {
+  color: var(--on-tint);
+  transform: translateY(-50%) rotate(180deg);
+}
+.choice-menu {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  padding: 6px;
+  max-width: calc(100vw - 24px);
+  border: 1px solid var(--control-line);
+  background: var(--surface);
+  color: var(--text);
+  font:
+    500 13px/1.8 var(--font-estedad),
+    sans-serif;
+  text-align: right;
+  border-radius: 16px;
+  box-shadow:
+    0 18px 52px #09111d30,
+    0 2px 6px #09111d0f;
+  overflow: hidden;
+  pointer-events: auto;
+}
+.choice-menu:popover-open {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.choice-options {
+  position: relative;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--control-line) transparent;
+}
+.choice-options [role='option'] {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 12px;
+  min-height: 42px;
+  border-radius: 10px;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+  line-height: 1.75;
+}
+.choice-options svg {
+  visibility: hidden;
+  flex-shrink: 0;
+}
+.choice-options [aria-selected='true'] {
+  color: var(--on-tint);
+  background: var(--tint);
+  font-weight: 750;
+}
+.choice-options [aria-selected='true'] svg {
+  visibility: visible;
+}
+.choice-options [aria-disabled='true'] {
+  color: var(--placeholder);
+  opacity: 0.58;
+  cursor: default;
+}
+.choice-options [role='option']:not([aria-disabled='true']):hover,
+.choice-options [data-active='true']:not([aria-selected='true']) {
+  background: var(--soft);
+  color: var(--text);
+}
+.choice-options [aria-selected='true']:hover {
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+.choice-menu .choice-search {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  padding: 0 10px;
+  min-height: 43px;
+  flex-shrink: 0;
+  background: var(--control);
+  color: var(--muted);
+  border: 1px solid var(--line);
+  border-radius: 11px;
+}
+.choice-menu .choice-search:focus-within {
+  border-color: var(--accent);
+}
+.choice-menu .choice-search input {
+  width: 100%;
+  min-width: 0;
+  font: inherit;
+  outline: 0;
+  background: none;
+  color: var(--text);
+  border: 0;
+  height: 39px;
+  padding: 0;
+}
+.choice-options p {
+  padding: 10px;
+  text-align: center;
+}
+.dialog-body .rdp-root {
+  --rdp-nav-height: 48px;
+  --rdp-accent-color: var(--on-tint);
+  --rdp-selected-border: 1px solid var(--accent);
+  max-width: 100%;
+}
+.dialog-body .rdp-month_caption {
+  height: auto;
+  min-height: 48px;
+  padding-block: 2px;
+  align-items: center;
+}
+.dialog-body .rdp-dropdowns {
+  gap: 6px;
+  min-width: 0;
+}
+.rdp-root .calendar-choice select.select-input {
+  font:
+    700 13px var(--font-estedad),
+    sans-serif;
+  min-height: 40px;
+  height: 40px;
+  padding: 0 10px 0 27px;
+  background-color: var(--control);
+  border: 1px solid var(--control-line);
+  text-align: center;
+  line-height: 1.6;
+  border-radius: 11px;
+}
+.calendar-choice .select-chevron {
+  inset-inline-end: 7px;
+}
+.rdp-root .calendar-choice select[aria-label='ماه'] {
+  width: 107px;
+}
+.rdp-root .calendar-choice select[aria-label='سال'] {
+  width: 83px;
+}
+.rdp-root .rdp-button_next,
+.rdp-root .rdp-button_previous {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--control);
+  height: 36px;
+  width: 36px;
+}
+.rdp-root .rdp-nav {
+  gap: 5px;
+}
+.rdp-root .rdp-nav svg {
+  width: 17px;
+}
+.rdp-root .rdp-weekday {
+  padding: 12px 0 8px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 650;
+  opacity: 1;
+}
+.rdp-root .rdp-day_button {
+  font:
+    600 14px var(--font-estedad),
+    sans-serif;
+  border-radius: 12px;
+  transition: background 0.12s;
+}
+.rdp-root .rdp-day_button:hover:not(:disabled),
+.rdp-root .rdp-selected .rdp-day_button {
+  background: var(--tint);
+  color: var(--on-tint);
+}
+.rdp-root .rdp-selected .rdp-day_button {
+  background: var(--accent);
+  color: var(--ink);
+  font-weight: 800;
+}
+.rdp-root .rdp-today:not(.rdp-selected) .rdp-day_button {
+  box-shadow: inset 0 0 0 1px var(--accent);
+  color: var(--on-tint);
+}
+.rdp-root .rdp-disabled {
+  opacity: 0.33;
+}
+@media (max-width: 370px) {
+  .rdp-root .calendar-choice select[aria-label='ماه'] {
+    width: 94px;
+  }
+  .rdp-root .calendar-choice select[aria-label='سال'] {
+    width: 72px;
+  }
+  .rdp-root .rdp-button_next,
+  .rdp-root .rdp-button_previous {
+    width: 31px;
+    height: 34px;
+  }
+  .rdp-root .calendar-choice select.select-input {
+    padding-inline: 4px 21px;
+    font-size: 12px;
+  }
+}

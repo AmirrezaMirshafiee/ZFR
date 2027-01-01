@@ -13,6 +13,7 @@ import { dispatchNext } from '../apps/api/src/core/jobs/outbox.js';
 import { User } from '../apps/api/src/core/models.js';
 import { hashPassword } from '../apps/api/src/core/security.js';
 import { BillingPeriod, Settings } from '../apps/api/src/modules/billing/models.js';
+import { finishDueFreezes } from '../apps/api/src/modules/billing/freeze.js';
 import { scheduleReminders } from '../apps/api/src/modules/billing/reminders.js';
 import type { FileStorage } from '../apps/api/src/modules/files/routes.js';
 import { Preference } from '../apps/api/src/modules/notifications/push.js';
@@ -135,6 +136,23 @@ try {
       .set('Origin', config.APP_ORIGIN)
       .set('X-ZFR-CSRF', login.body.csrfToken)
       .send(body);
+  // A pending request gives the coach a review task without changing the term.
+  const applicant = request.agent(app);
+  const applicantLogin = await applicant
+    .post('/api/v1/auth/login')
+    .set('Origin', config.APP_ORIGIN)
+    .send({ mobile: students[1]!.mobile, password })
+    .expect(200);
+  const applicantHeaders = {
+    Origin: config.APP_ORIGIN,
+    'X-ZFR-CSRF': applicantLogin.body.csrfToken,
+  };
+  await applicant
+    .post('/api/v1/me/freezes')
+    .set(applicantHeaders)
+    .send({ resumeDate: addDays(today, 7), reason: 'درخواست نمونه برای یک هفته سفر' })
+    .expect(204);
+  await applicant.post('/api/v1/auth/logout').set(applicantHeaders).send({}).expect(204);
   const movement = async (nameFa: string, sets: number, reps: string, restSec = 0) => {
     const ex = await ExerciseModel.findOne({ nameFa }).orFail();
     return {
@@ -293,9 +311,14 @@ try {
 
   const jobs = trainingJobs(storage);
   let stop = false;
+  let nextFreezeCheck = 0;
   async function processJobs() {
     if (stop) return;
     try {
+      if (Date.now() >= nextFreezeCheck) {
+        nextFreezeCheck = Date.now() + 60_000;
+        await finishDueFreezes();
+      }
       await dispatchNext(sms, new Date(), jobs);
     } catch {
       console.warn('Demo job failed.');

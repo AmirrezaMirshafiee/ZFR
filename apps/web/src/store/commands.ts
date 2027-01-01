@@ -23,6 +23,7 @@ export function useCommand() {
         path.startsWith('/auth/') ||
         path.startsWith('/files') ||
         path.includes('/progress') ||
+        path.endsWith('/freezes') ||
         path.startsWith('/push/') ||
         path === '/settings' ||
         path === '/settings/studio' ||

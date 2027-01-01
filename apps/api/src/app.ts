@@ -5,6 +5,7 @@ import { centerRouter } from './modules/notifications/center.js';
 import { reportsRouter } from './modules/reports/routes.js';
 import { studioRouter } from './modules/settings/studio.js';
 import { pushRouter } from './modules/notifications/push.js';
+import { freezeRouter } from './modules/billing/freeze.js';
 import { billingRouter } from './modules/billing/routes.js';
 import {
   trainingRouter,
@@ -79,6 +80,7 @@ export function createApp(
   app.use('/api/v1', pushRouter(config));
   app.use('/api/v1/reports', reportsRouter());
   app.use('/api/v1/settings', studioRouter(config));
+  app.use('/api/v1', freezeRouter());
   app.use('/api/v1', billingRouter());
   const storage = overrides.storage ?? createStorage(config);
   app.use('/api/v1', progressRouter(storage));

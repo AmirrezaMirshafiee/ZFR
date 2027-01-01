@@ -413,7 +413,6 @@ export function ManualForm(props: FormProps) {
               label="مدت دوره (ماه شمسی)"
               name="defaultDuration"
               inputMode="numeric"
-              maxLength={2}
               required
               defaultValue={info.months}
             />

@@ -31,6 +31,7 @@ import { Pagination, useList, ListControls } from '../ui/list-controls';
 import { EmptyState } from '../ui/states';
 import { Skeleton } from '../ui/states';
 import { FileLink, LoadState } from '../training/common';
+import { FreezePanel } from './freeze';
 import { MembershipStatus } from './membership';
 import { SettlementForm, ManualForm, SettingsForm, ReceiptForm, ReviewForm } from './forms';
 
@@ -302,6 +303,14 @@ export function Payments({
           </div>
         )}
       </div>
+      {self && membership.data && (
+        <FreezePanel
+          studentId="me"
+          csrfToken={csrfToken}
+          info={membership.data}
+          reload={membership.reload}
+        />
+      )}
       {self &&
         !membership.data?.pending &&
         last &&

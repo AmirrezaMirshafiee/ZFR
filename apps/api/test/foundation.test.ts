@@ -16,11 +16,13 @@ import { checkSmsReports, Delivery } from '../src/modules/notifications/delivery
 import { addDays, tehranDate, defaultPanelMessages } from '@zfr/shared';
 import { configuredSmsSender } from '../src/modules/settings/studio';
 import { PaymentModel } from '../src/modules/billing/models';
+import { MembershipFreeze } from '../src/modules/billing/models';
+import { finishDueFreezes } from '../src/modules/billing/freeze';
 import { scheduleReminders } from '../src/modules/billing/reminders';
 import { Version, AccessGrant, BillingPeriod, Notification } from '../src/modules/training/models';
 import { generateVersionPdf } from '../src/modules/training/pdf';
 import { trainingJobs } from '../src/modules/training/jobs';
-import { beforeAll, afterAll, beforeEach, describe, it, expect } from 'vitest';
+import { beforeAll, afterAll, beforeEach, describe, it, expect, vi } from 'vitest';
 import { MongoMemoryReplSet } from 'mongodb-memory-server';
 import mongoose from 'mongoose';
 import request from 'supertest';
@@ -1032,6 +1034,65 @@ describe('training phase 4', () => {
     return published.body;
   }
 
+  it('pauses the running workout, keeps existing grants and delays new programs until return', async () => {
+    const f = await fixture(),
+      studentId = f.student._id,
+      today = tehranDate();
+    await BillingPeriod.create({ studentId, startDate: today, endDate: addDays(today, 30) });
+    const { version } = await publish(f, 0);
+    const s = request.agent(app),
+      auth = await login(s, f.student.mobile);
+    const headers = { Origin: origin, 'X-ZFR-CSRF': auth.body.csrfToken },
+      path = '/api/v1/me/workouts';
+    const key = { versionId: version.id, dayId: 'day1' };
+    const open = await s.post(path).set(headers).send(key).expect(201);
+    const progress = open.body.progress;
+    progress.sets[0][0] = { kg: '18', reps: '12', done: true };
+    await s
+      .put(path + '/' + open.body.id)
+      .set(headers)
+      .send({ revision: 0, action: 'save', progress })
+      .expect(200);
+    await f
+      .post('/students/' + studentId + '/freezes', { resumeDate: addDays(today, 5), reason: 'سفر' })
+      .expect(204);
+    await s.get('/api/v1/me/versions/' + version.id).expect(200);
+    await s.post(path).set(headers).send(key).expect(403);
+    const current = await s
+      .get(path + '/current')
+      .query(key)
+      .expect(200);
+    expect(current.body).toMatchObject({
+      available: false,
+      resumeDate: addDays(today, 5),
+      open: { running: false, revision: 2, progress },
+    });
+    await s
+      .put(path + '/' + open.body.id)
+      .set(headers)
+      .send({ revision: 2, action: 'resume', progress })
+      .expect(403);
+    expect((await s.get('/api/v1/me/dashboard')).body.resume).toBeNull();
+    const draft = await f.post('/programs', { ...f.body, title: 'برنامه تازه' }).expect(201);
+    const next = await publish({ ...f, program: draft.body }, 0);
+    await s.get('/api/v1/me/versions/' + next.version.id).expect(404);
+    const hold = await MembershipFreeze.findOne({ studentId, open: true }).orFail();
+    await s
+      .put('/api/v1/me/freezes')
+      .set(headers)
+      .send({ action: 'resume', id: String(hold._id) })
+      .expect(204);
+    await s.get('/api/v1/me/versions/' + next.version.id).expect(200);
+    expect((await s.get(path + '/current').query(key)).body).toMatchObject({
+      available: true,
+      open: { running: false, progress },
+    });
+    await s
+      .put(path + '/' + open.body.id)
+      .set(headers)
+      .send({ revision: 2, action: 'resume', progress })
+      .expect(200);
+  });
   it('records sets once, resumes with a frozen clock and shares only finished reports with the coach', async () => {
     const f = await fixture(),
       studentId = f.student._id;
@@ -1972,8 +2033,215 @@ describe('phase 5 payments and membership', () => {
           ...override,
         });
     };
-    return { id, c, s, post, receipt, info, settings, student, coach };
+    return {
+      id,
+      c,
+      s,
+      post,
+      receipt,
+      info,
+      settings,
+      student,
+      coach,
+      coachHeaders: headers(coachLogin),
+      studentHeaders: headers(studentLogin),
+    };
   }
+  async function freezeFixture() {
+    const f = await setup();
+    const mine = '/api/v1/me/freezes',
+      path = '/api/v1/students/' + f.id + '/freezes',
+      today = tehranDate(),
+      resumeDate = addDays(today, 7);
+    const data = { reason: 'سفر کاری', resumeDate };
+    const requestFreeze = () => f.s.post(mine).set(f.studentHeaders).send(data);
+    const decide = (action: string, id: string, response?: string) =>
+      f.c.put(path).set(f.coachHeaders).send({ action, id, response });
+    const studentAction = (action: string, id: string) =>
+      f.s.put(mine).set(f.studentHeaders).send({ action, id });
+    const addTerm = async () =>
+      BillingPeriod.create({
+        studentId: f.id,
+        startDate: addDays(today, -10),
+        endDate: addDays(today, 20),
+      });
+    return {
+      ...f,
+      mine,
+      path,
+      today,
+      resumeDate,
+      data,
+      requestFreeze,
+      decide,
+      studentAction,
+      addTerm,
+    };
+  }
+  it('limits freeze requests to active members and validates dates, ownership and CSRF', async () => {
+    const f = await freezeFixture();
+    await f.requestFreeze().expect(409);
+    await f.addTerm();
+    await f.s.post(f.mine).set('Origin', origin).send(f.data).expect(403);
+    await f.s.post(f.path).set(f.studentHeaders).send(f.data).expect(403);
+    await f.c.post(f.mine).set(f.coachHeaders).send(f.data).expect(403);
+    for (const patch of [
+      { resumeDate: f.today },
+      { resumeDate: addDays(f.today, 366) },
+      { reason: ' ' },
+      { studentId: f.id },
+      { status: 'frozen' },
+    ])
+      await f.s
+        .post(f.mine)
+        .set(f.studentHeaders)
+        .send({ ...f.data, ...patch })
+        .expect(422);
+    const writes = await Promise.all([f.requestFreeze(), f.requestFreeze()]);
+    expect(writes.map((r) => r.status).sort()).toEqual([204, 409]);
+    const id = (await f.info()).body.freezes[0].id;
+    await f.studentAction('approve', id).expect(403);
+    await f.decide('withdraw', id).expect(403);
+    const other = await user('student', { mobile: '09123456004' }),
+      agent = request.agent(app),
+      auth = await login(agent, other.mobile);
+    await agent
+      .put(f.mine)
+      .set({ Origin: origin, 'X-ZFR-CSRF': auth.body.csrfToken })
+      .send({ action: 'withdraw', id })
+      .expect(409);
+    expect((await f.c.get('/api/v1/reports/dashboard')).body.counts.freezeRequested).toBe(1);
+    await f.studentAction('withdraw', id).expect(204);
+    await f.decide('approve', id).expect(409);
+    await f.requestFreeze().expect(204);
+    const again = (await f.info()).body.freezes[0].id;
+    await f.decide('reject', again, ' ').expect(422);
+    await f.decide('reject', again, 'بازه را اصلاح کنید').expect(204);
+    expect((await f.info()).body.freezes[0]).toMatchObject({
+      status: 'rejected',
+      response: 'بازه را اصلاح کنید',
+      days: 0,
+    });
+    await User.updateOne({ _id: f.id }, { status: 'archived', archivedAt: new Date() });
+    await f.post('/students/' + f.id + '/freezes', f.data).expect(404);
+  });
+  it('credits one freeze once and reverses only unused days for a chain of paid periods', async () => {
+    const f = await freezeFixture(),
+      term = await f.addTerm();
+    const later = await BillingPeriod.create({
+      studentId: f.id,
+      startDate: addDays(term.endDate, 1),
+      endDate: addDays(term.endDate, 31),
+    });
+    await f.requestFreeze().expect(204);
+    const id = (await f.info()).body.freezes[0].id;
+    const decisions = await Promise.all([f.decide('approve', id), f.decide('approve', id)]);
+    expect(decisions.map((r) => r.status).sort()).toEqual([204, 409]);
+    expect((await f.info()).body).toMatchObject({
+      status: 'frozen',
+      through: addDays(later.endDate, 7),
+      canFreeze: false,
+    });
+    expect((await f.s.get('/api/v1/me/dashboard')).body.membership).toMatchObject({
+      status: 'frozen',
+      remaining: 52,
+      resumeDate: f.resumeDate,
+    });
+    expect((await f.c.get('/api/v1/reports/students?filter=frozen')).body.total).toBe(1);
+    expect((await f.c.get('/api/v1/reports/dashboard')).body.counts).toMatchObject({
+      frozen: 1,
+      freezeRequested: 0,
+      active: 0,
+    });
+    await f.requestFreeze().expect(409);
+    const pay = await f.receipt();
+    await f.post('/payments/' + pay.body.id + '/approve').expect(200);
+    const renewal = await BillingPeriod.findOne({ paymentId: pay.body.id }).orFail();
+    expect(renewal.startDate).toBe(addDays(later.endDate, 8));
+    const returns = await Promise.all([f.studentAction('resume', id), f.decide('resume', id)]);
+    expect(returns.map((r) => r.status).sort()).toEqual([204, 409]);
+    const periods = await BillingPeriod.find({ studentId: f.id }).sort({ startDate: 1 });
+    expect(periods.map((p) => [p.startDate, p.endDate])).toEqual([
+      [term.startDate, term.endDate],
+      [later.startDate, later.endDate],
+      [addDays(later.endDate, 1), addDays(renewal.endDate, -7)],
+    ]);
+    expect((await f.info()).body.freezes[0]).toMatchObject({ days: 0, status: 'resumed' });
+    expect(await PaymentModel.countDocuments({ studentId: f.id })).toBe(1);
+  });
+  it('automatically completes once and does not send reminders for the pre-freeze expiry', async () => {
+    const f = await freezeFixture();
+    await BillingPeriod.create({
+      studentId: f.id,
+      startDate: addDays(f.today, -10),
+      endDate: addDays(f.today, 1),
+    });
+    const now = new Date(f.today + 'T12:00:00+03:30');
+    await scheduleReminders(now);
+    expect(await Notification.countDocuments({ type: 'membership.reminder' })).toBe(1);
+    await f.post('/students/' + f.id + '/freezes', f.data).expect(204);
+    await Outbox.updateMany({}, { $set: { runAt: new Date(0) } });
+    await dispatchNext(sms, now);
+    expect(sent).toHaveLength(0);
+    expect((await Delivery.findOne())?.status).toBe('cancelled');
+    await scheduleReminders(new Date(addDays(f.today, 5) + 'T12:00:00+03:30'));
+    expect(await Notification.countDocuments({ type: 'membership.reminder' })).toBe(1);
+    await Promise.all([finishDueFreezes(f.resumeDate), finishDueFreezes(f.resumeDate)]);
+    expect((await f.info()).body.freezes[0]).toMatchObject({
+      status: 'completed',
+      days: 7,
+      closedOn: f.resumeDate,
+    });
+    expect(await Notification.countDocuments({ type: 'membership.resumed' })).toBe(1);
+    await scheduleReminders(new Date(f.resumeDate + 'T12:00:00+03:30'));
+    expect(await Notification.countDocuments({ type: 'membership.reminder' })).toBe(2);
+  });
+  it('counts calendar days from approval in Tehran and credits only the elapsed part on return', async () => {
+    const f = await freezeFixture();
+    const term = await f.addTerm();
+    await f.requestFreeze().expect(204);
+    const id = (await f.info()).body.freezes[0].id;
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      vi.setSystemTime(new Date(addDays(f.today, 1) + 'T00:01:00+03:30'));
+      await f.decide('approve', id).expect(204);
+      expect((await f.info()).body.through).toBe(addDays(term.endDate, 6));
+      vi.setSystemTime(new Date(addDays(f.today, 3) + 'T23:59:00+03:30'));
+      await f.studentAction('resume', id).expect(204);
+      const after = (await f.info()).body;
+      expect(after.through).toBe(addDays(term.endDate, 2));
+      expect(after.freezes[0]).toMatchObject({
+        status: 'resumed',
+        days: 2,
+        startedOn: addDays(f.today, 1),
+        closedOn: addDays(f.today, 3),
+      });
+      const balance = async () =>
+        (await f.s.get('/api/v1/me/dashboard').expect(200)).body.membership;
+      expect(await balance()).toMatchObject({ status: 'active', remaining: 20, total: 31 });
+      const secondReturn = addDays(f.today, 5);
+      await f.c
+        .post(f.path)
+        .set(f.coachHeaders)
+        .send({ ...f.data, resumeDate: secondReturn })
+        .expect(204);
+      expect(await balance()).toMatchObject({ status: 'frozen', remaining: 20, total: 31 });
+      vi.setSystemTime(new Date(secondReturn + 'T00:01:00+03:30'));
+      expect(await balance()).toMatchObject({ status: 'active', remaining: 20, total: 31 });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+  it('expires unanswered requests without granting days or affecting a later membership', async () => {
+    const f = await freezeFixture(),
+      term = await f.addTerm();
+    await f.requestFreeze().expect(204);
+    await finishDueFreezes(f.resumeDate);
+    const info = (await f.info()).body;
+    expect(info.through).toBe(term.endDate);
+    expect(info.freezes[0].status).toBe('expired');
+    await f.decide('approve', info.freezes[0].id).expect(409);
+  });
   it('keeps older debts discoverable and never reallocates an unrelated renewal', async () => {
     const f = await setup();
     const id = (await f.receipt(1000000, { paidAt: addDays(tehranDate(), -45) })).body.id;
@@ -2888,6 +3156,7 @@ describe('phase 8 recovery and monitoring', () => {
         'settings/studio',
         'students/:id/progress/:id',
         'students/:id/progress/:id/feedback',
+        'students/:id/freezes',
       ],
       patch: ['students/:id', 'programs/:id', 'exercises/:id'],
       post: [
@@ -2895,6 +3164,7 @@ describe('phase 8 recovery and monitoring', () => {
         'students/:id/notes',
         'students/:id/progress',
         'students/:id/activate',
+        'students/:id/freezes',
         'students/:id/deactivate',
         'students/:id/reset-password',
         'students/:id/archive',
@@ -2931,8 +3201,8 @@ describe('phase 8 recovery and monitoring', () => {
         'me/overview',
       ],
       patch: ['me/profile'],
-      post: ['me/payments', 'me/workouts', 'me/progress', 'me/progress/photos'],
-      put: ['me/workouts/:id', 'me/progress/:id', 'me/progress/photos/:id'],
+      post: ['me/freezes', 'me/payments', 'me/workouts', 'me/progress', 'me/progress/photos'],
+      put: ['me/freezes', 'me/workouts/:id', 'me/progress/:id', 'me/progress/photos/:id'],
     };
     for (const [routes, agent, auth] of [
       [adminRoutes, learner, learnerAuth],

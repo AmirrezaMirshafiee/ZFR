@@ -2,6 +2,8 @@
 import Link from 'next/link';
 import {
   ArrowUpLeft,
+  Snowflake,
+  CalendarCheck2,
   Users,
   UserRoundCheck,
   CalendarClock,
@@ -28,6 +30,8 @@ const alerts = [
   ['pending', 'رسید در انتظار بررسی', ReceiptText, '/coach/payments'],
   ['expiring', 'پایان عضویت تا ۳ روز دیگر', CalendarClock, people + '&filter=expiring'],
   ['ready', 'برنامه آماده انتشار', Send, '/coach/reports?kind=programs&filter=ready'],
+  ['freezeRequested', 'درخواست فریز', CalendarCheck2, people + '&filter=freezeRequested'],
+  ['frozen', 'عضویت فریز شده', Snowflake, people + '&filter=frozen'],
   ['expired', 'عضویت منقضی', Clock3, people + '&filter=expired'],
   ['missing', 'بدون برنامه جاری', ClipboardList, people + '&filter=missing'],
   ['failed', 'خطای ساخت PDF', FileWarning, '/coach/reports?kind=programs&filter=failed'],

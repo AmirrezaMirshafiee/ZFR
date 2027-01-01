@@ -1,5 +1,6 @@
 import { pdfStyle } from '../settings/studio.js';
 import { dashboard } from './dashboard.js';
+import { currentFreeze } from '../billing/freeze.js';
 import { lockStudent } from '../billing/service.js';
 import { listQuery, byName, order, search, pageResult, literalSearch } from '../../core/list.js';
 import { Router } from 'express';
@@ -292,7 +293,7 @@ export function trainingRouter() {
             startDate: { $lte: today },
             endDate: { $gte: today },
           }).session(session);
-        if (period)
+        if (period && !(await currentFreeze(String(a.studentId), today, session)))
           await AccessGrant.create(
             [{ studentId: a.studentId, versionId: v!._id, billingPeriodId: period._id }],
             { session },
@@ -506,6 +507,10 @@ export function notificationRouter() {
                         'payment.rejected',
                         'payment.partial',
                         'membership.reminder',
+                        'membership.freeze',
+                        'membership.frozen',
+                        'membership.resumed',
+                        'membership.freezeRejected',
                       ],
                     }
                   : { $in: ['program.published', 'workout.completed'] },

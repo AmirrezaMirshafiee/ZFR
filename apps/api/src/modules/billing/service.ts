@@ -7,13 +7,14 @@ import {
   tehranDate,
   type BillingSettings,
   type Membership,
+  type Freeze,
 } from '@zfr/shared';
 import { AppError } from '../../core/errors.js';
 import { User, Audit } from '../../core/models.js';
 import { notify } from '../notifications/notify.js';
 import { StudentProfile } from '../students/models.js';
 import { AccessGrant, Version } from '../training/models.js';
-import { BillingPeriod, PaymentModel, Settings } from './models.js';
+import { BillingPeriod, MembershipFreeze, PaymentModel, Settings } from './models.js';
 
 export async function getSettings(session: ClientSession | null = null): Promise<BillingSettings> {
   const current = await Settings.findOne({ key: 'billing' }).session(session).lean();
@@ -42,6 +43,33 @@ export async function membership(
   if (!profile) throw new AppError(404, 'NOT_FOUND', 'پروفایل شاگرد پیدا نشد.');
   const settings = await getSettings(session);
   const period = await BillingPeriod.findOne({ studentId }).sort({ endDate: -1 }).session(session);
+  const history = await MembershipFreeze.find({ studentId })
+    .sort({ createdAt: -1, _id: -1 })
+    .session(session)
+    .lean();
+  const freezes: Freeze[] = history.map((row) => ({
+    id: String(row._id),
+    requestedBy: row.requestedBy,
+    requestedOn: row.requestedOn,
+    status:
+      row.open && row.dueOn <= today
+        ? row.status === 'pending'
+          ? 'expired'
+          : 'completed'
+        : row.status,
+    resumeDate: row.resumeDate,
+    reason: row.reason,
+    response: row.response ?? '',
+    startedOn: row.startedOn ?? null,
+    closedOn: row.closedOn ?? null,
+    days: row.days,
+  }));
+  const current = await BillingPeriod.exists({
+    studentId,
+    startDate: { $lte: today },
+    endDate: { $gte: today },
+    status: 'active',
+  }).session(session);
   const through = period?.endDate ?? null,
     months = profile.defaultDuration;
   const pending = !!(await PaymentModel.exists({ studentId, status: 'pending' }).session(session));
@@ -66,7 +94,9 @@ export async function membership(
         extended: extended.has(String(p._id)),
       }))
       .filter((d) => d.balance > 0),
-    status: membershipState(today, through),
+    freezes,
+    canFreeze: !!current && !freezes.some((f) => f.status === 'pending' || f.status === 'frozen'),
+    status: freezes.some((f) => f.status === 'frozen') ? 'frozen' : membershipState(today, through),
     through,
     months,
     fee: profile.feeOverride ?? settings.defaultFee,
@@ -125,11 +155,29 @@ export async function startPeriod(
     ],
     { session },
   );
+  if (
+    !(await MembershipFreeze.exists({
+      studentId,
+      status: 'frozen',
+      resumeDate: { $gt: tehranDate() },
+    }).session(session))
+  )
+    await unlockPrograms(studentId, period!._id, dates.startDate, payment.studentName, session);
+  await audit(actorId, 'membership.' + kind, String(period!._id), session);
+  return dates;
+}
+export async function unlockPrograms(
+  studentId: import('mongoose').Types.ObjectId,
+  periodId: import('mongoose').Types.ObjectId,
+  from: string,
+  studentName: string,
+  session: ClientSession,
+) {
   // Use the immutable published snapshot. Draft edits must not change renewal eligibility.
   const versions = await Version.find({
     studentId,
     status: 'published',
-    'snapshot.endDate': { $gte: dates.startDate },
+    'snapshot.endDate': { $gte: from },
   })
     .select('_id number')
     .session(session);
@@ -144,7 +192,7 @@ export async function startPeriod(
     const unlocked = versions.filter((v) => !covered.has(String(v._id)));
     if (unlocked.length) {
       await AccessGrant.insertMany(
-        unlocked.map((v) => ({ studentId, versionId: v._id, billingPeriodId: period!._id })),
+        unlocked.map((v) => ({ studentId, versionId: v._id, billingPeriodId: periodId })),
         { session },
       );
       // Publication may have finished while the program was locked. Reuse its
@@ -158,12 +206,10 @@ export async function startPeriod(
           `published:${v._id}`,
           undefined,
           v._id,
-          payment.studentName,
+          studentName,
         );
     }
   }
-  await audit(actorId, 'membership.' + kind, String(period!._id), session);
-  return dates;
 }
 export async function reviewed(
   payment: RecordOfPayment,

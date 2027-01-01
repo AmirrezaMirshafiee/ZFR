@@ -9,6 +9,7 @@ export const paymentLabels = {
   partial: 'پرداخت ناقص',
 } as const;
 export const membershipLabels = {
+  frozen: 'فریز شده',
   none: 'بدون عضویت',
   active: 'فعال',
   expiring: 'نزدیک پایان',
@@ -175,6 +176,8 @@ export type Payment = {
   period?: Term;
 };
 export type Membership = {
+  freezes: import('./freeze').Freeze[];
+  canFreeze: boolean;
   status: keyof typeof membershipLabels;
   through: string | null;
   next: { startDate: string; endDate: string };

@@ -8,7 +8,7 @@ import {
 } from '@zfr/shared';
 import { WorkoutLog } from './workout-model.js';
 import { Session } from '../../core/models.js';
-import { PaymentModel } from '../billing/models.js';
+import { MembershipFreeze, PaymentModel } from '../billing/models.js';
 import { AccessGrant, BillingPeriod, Notification, Version } from './models.js';
 import { AppError } from '../../core/errors.js';
 
@@ -41,7 +41,7 @@ export async function dashboard(studentId: string, sessionId: string): Promise<S
       .sort({ publishedAt: -1, _id: -1 })
       .select('snapshot number')
       .lean();
-  const [scheduled, locked, extended, unfinished] = await Promise.all([
+  const [scheduled, locked, extended, unfinished, credits] = await Promise.all([
     findPlan(true),
     Version.exists({ ...current, _id: { $nin: ids } }),
     payment?.status === 'partial'
@@ -53,17 +53,26 @@ export async function dashboard(studentId: string, sessionId: string): Promise<S
           .select('versionId dayId dayTitle runningSince')
           .lean()
       : [],
+    period
+      ? MembershipFreeze.find({ studentId, periodId: period._id, days: { $gt: 0 } })
+          .select('days status resumeDate')
+          .lean()
+      : [],
   ]);
-  const available = unfinished.length
-    ? new Set(
-        (
-          await Version.distinct('_id', {
-            ...accessible,
-            _id: { $in: unfinished.map((w) => w.versionId) },
-          })
-        ).map(String),
-      )
-    : new Set<string>();
+  const hold = credits.find((row) => row.status === 'frozen' && row.resumeDate > today);
+  // Credited dates move the end of the period but are never days of training.
+  const creditedDays = credits.reduce((sum, row) => sum + row.days, 0);
+  const available =
+    !hold && unfinished.length
+      ? new Set(
+          (
+            await Version.distinct('_id', {
+              ...accessible,
+              _id: { $in: unfinished.map((w) => w.versionId) },
+            })
+          ).map(String),
+        )
+      : new Set<string>();
   const resume = unfinished.find((w) => available.has(String(w.versionId)));
   const plan = scheduled ?? (await findPlan(false));
   const snapshot = plan?.snapshot as ProgramInput | undefined;
@@ -89,12 +98,13 @@ export async function dashboard(studentId: string, sessionId: string): Promise<S
         }
       : null,
     membership: {
-      status: membershipState(today, through),
+      status: hold ? 'frozen' : membershipState(today, through),
+      resumeDate: hold?.resumeDate ?? null,
       through,
       started: start,
       kind: period?.kind ?? null,
-      remaining: through ? span(today, through) : 0,
-      total: start && through ? span(start, through) : 0,
+      remaining: through ? span(hold?.resumeDate ?? today, through) : 0,
+      total: start && through ? Math.max(0, span(start, through) - creditedDays) : 0,
     },
     active:
       plan && snapshot

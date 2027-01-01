@@ -15,6 +15,8 @@ export const reportFilters: Record<ReportKind, Record<string, string>> = {
   income: { approved: 'تأییدشده', partial: 'ناقص با مجوز' },
   debtors: { exception: 'با مجوز', partial: 'بدون مجوز' },
   students: {
+    frozen: 'عضویت فریز شده',
+    freezeRequested: 'درخواست فریز',
     active: 'عضویت فعال',
     expired: 'منقضی',
     expiring: 'نزدیک انقضا',
@@ -56,6 +58,8 @@ export type Dashboard = {
     | 'expired'
     | 'online'
     | 'in_person'
+    | 'frozen'
+    | 'freezeRequested'
     | 'expiring'
     | 'missing'
     | 'pending'

@@ -5,6 +5,7 @@ import { toast } from 'sonner';
 import Link from 'next/link';
 import {
   blockClock,
+  formatPersianDate,
   clockText,
   hasResult,
   hasScore,
@@ -44,13 +45,16 @@ export function Execution({
 }: Props & { versionId: string; children: ReactNode }) {
   const key = { versionId, dayId: props.day.id };
   const query = panelApi.useCurrentWorkoutQuery(key, {
-    refetchOnFocus: false,
+    refetchOnFocus: true,
+    pollingInterval: 30000,
+    skipPollingIfUnfocused: true,
     refetchOnReconnect: false,
   });
   const api = useCommand(),
     dispatch = useAppDispatch();
   const [starting, start] = useState(false);
   const data = query.currentData;
+  const lockSession = props.lock;
   async function begin() {
     start(true);
     props.lock(true);
@@ -72,6 +76,9 @@ export function Execution({
       start(false);
     }
   }
+  useEffect(() => {
+    if (data?.resumeDate) lockSession(false);
+  }, [data?.resumeDate, lockSession]);
   if (!data)
     return (
       <>
@@ -108,7 +115,13 @@ export function Execution({
             شروع تمرین
           </Button>
         ) : (
-          <p className="muted">ثبت تمرین فقط در بازهٔ برنامه و با عضویت فعال امکان‌پذیر است.</p>
+          <p className="muted">
+            {data.resumeDate
+              ? 'عضویت فریز است. ثبت تمرین از ' +
+                formatPersianDate(data.resumeDate) +
+                ' امکان‌پذیر است.'
+              : 'ثبت تمرین فقط در بازهٔ برنامه و با عضویت فعال امکان‌پذیر است.'}
+          </p>
         )}
         <Link href="/student/account#workout-history" className="text-link">
           سوابق تمرین

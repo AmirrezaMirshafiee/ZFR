@@ -22,3 +22,5 @@
 [فاز ۱۰، اجرای جلسه، گزارش تمرین و تسویه بدهی](phases/phase-10-workout-execution.md)
 
 [فاز ۱۱، اندازه‌ها، عکس‌های خصوصی و رکوردهای شخصی](phases/phase-11-progress.md)
+
+[فاز ۱۲، فریز عضویت و انتخابگرهای شمسی](phases/phase-12-membership-freeze.md)
