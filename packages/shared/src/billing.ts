@@ -85,6 +85,7 @@ const quote = { expectedFee: rialSchema, months, settingsRevision: z.number().in
 export const receiptSchema = z.strictObject({
   ...quote,
   receiptFileId: objectIdSchema,
+  debtId: objectIdSchema.optional(),
   amount: rialSchema.positive(),
   paidAt,
   trackingNo,
@@ -109,6 +110,29 @@ export const manualSchema = z
     exception: z.boolean().default(false),
   })
   .refine((v) => !(v.discount || v.exception) || !!v.reason, 'برای تخفیف یا استثنا دلیل بنویسید.');
+export const settlementSchema = z.strictObject({
+  requestId: z.uuid(),
+  method: z.enum(['cash', 'pos', 'transfer']),
+  amount: rialSchema.positive(),
+  expectedBalance: rialSchema.positive(),
+  paidAt,
+  trackingNo,
+});
+export type Debt = {
+  id: string;
+  balance: number;
+  paidAt: string;
+  months: number;
+  extended: boolean;
+};
+export function debtBalance(p: {
+  amountDueSnapshot: number;
+  discount?: number;
+  amount: number;
+  settledAmount?: number;
+}) {
+  return Math.max(0, p.amountDueSnapshot - (p.discount ?? 0) - p.amount - (p.settledAmount ?? 0));
+}
 export const periodSchema = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('free'), requestId: z.uuid(), months, reason }),
   z.strictObject({ kind: z.literal('exception'), paymentId: objectIdSchema, reason }),
@@ -143,6 +167,10 @@ export type Payment = {
   reviewedAt?: string;
   reason?: string;
   discount: number;
+  debtId?: string;
+  debtDate?: string;
+  settledAmount?: number;
+  settledAt?: string;
   duplicateTracking?: boolean;
   period?: Term;
 };
@@ -155,4 +183,5 @@ export type Membership = {
   settingsRevision: number;
   card: BillingSettings['card'];
   pending: boolean;
+  debts?: Debt[];
 };

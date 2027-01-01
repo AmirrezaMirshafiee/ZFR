@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import {
   addDays,
+  debtBalance,
   dateOnlySchema,
   formatPersianDate,
   membershipLabels,
@@ -54,7 +55,7 @@ async function payments(from: string, to: string, debtors = false, filter?: stri
     status: debtors ? 'partial' : { $in: ['approved', 'partial'] },
   })
     .select(
-      'studentId studentName paidAt amount amountDueSnapshot discount status method trackingNo',
+      'studentId studentName paidAt amount amountDueSnapshot discount status method trackingNo settledAmount debtId',
     )
     .lean();
   const exceptions = await BillingPeriod.find({
@@ -69,16 +70,18 @@ async function payments(from: string, to: string, debtors = false, filter?: stri
     const exception = allowed.get(String(p._id)) === String(p.studentId);
     if (!debtors && p.status !== 'approved' && !exception) continue;
     const category = debtors && exception ? 'exception' : p.status;
-    const amount = debtors ? Math.max(0, p.amountDueSnapshot - p.discount - p.amount) : p.amount;
+    const amount = debtors ? debtBalance(p) : p.amount;
     if (!amount || (filter && filter !== category)) continue;
     rows.push({
       id: String(p._id),
       name: p.studentName,
       date: p.paidAt,
       label: reportFilters[debtors ? 'debtors' : 'income'][category]!,
-      detail: [methodLabels[p.method], p.trackingNo].filter(Boolean).join(' · '),
+      detail: [p.debtId ? 'پرداخت بدهی' : '', methodLabels[p.method], p.trackingNo]
+        .filter(Boolean)
+        .join(' · '),
       amount,
-      href: profile(p.studentId),
+      href: debtors ? '/coach/payments?debt=' + p._id : profile(p.studentId),
     });
   }
   return rows;
@@ -206,7 +209,7 @@ function total(rows: ReportRow[]) {
 export async function report(kind: ReportKind, q: Query) {
   validate(kind, q);
   const today = tehranDate(),
-    from = q.from ?? monthStart(today),
+    from = q.from ?? (kind === 'debtors' ? '1900-01-01' : monthStart(today)),
     to = q.to ?? today;
   const rows =
     kind === 'students'
@@ -235,6 +238,7 @@ const events: Record<string, string> = {
   'student.created': 'شاگرد جدید ثبت شد.',
   'student.updated': 'پروفایل شاگرد به‌روز شد.',
   'program.published': 'نسخه جدید برنامه منتشر شد.',
+  'payment.settlement': 'واریز بابت بدهی ثبت شد.',
   'payment.approved': 'پرداخت تأیید شد.',
   'payment.free': 'دوره رایگان ثبت شد.',
   'payment.exception': 'تمدید با مجوز ثبت شد.',

@@ -7,6 +7,7 @@ export type Guide = Pick<
 >;
 export type StudentDashboard = {
   today: string;
+  resume?: { versionId: string; dayId: string; title: string; running: boolean } | null;
   membership: {
     status: Membership['status'];
     through: string | null;

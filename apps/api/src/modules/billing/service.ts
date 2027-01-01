@@ -1,6 +1,8 @@
 import type { ClientSession } from 'mongoose';
 import {
   membershipState,
+  debtBalance,
+  formatToman,
   nextPeriod,
   tehranDate,
   type BillingSettings,
@@ -43,7 +45,27 @@ export async function membership(
   const through = period?.endDate ?? null,
     months = profile.defaultDuration;
   const pending = !!(await PaymentModel.exists({ studentId, status: 'pending' }).session(session));
+  const outstanding = await PaymentModel.find({ studentId, status: 'partial' })
+    .sort({ paidAt: 1, _id: 1 })
+    .session(session);
+  const extended = new Set(
+    (
+      await BillingPeriod.distinct('paymentId', {
+        studentId,
+        paymentId: { $in: outstanding.map((p) => p._id) },
+      }).session(session)
+    ).map(String),
+  );
   return {
+    debts: outstanding
+      .map((p) => ({
+        id: String(p._id),
+        paidAt: p.paidAt,
+        months: p.months,
+        balance: debtBalance(p),
+        extended: extended.has(String(p._id)),
+      }))
+      .filter((d) => d.balance > 0),
     status: membershipState(today, through),
     through,
     months,
@@ -176,5 +198,66 @@ export async function reviewed(
               : 'payment-partial',
         }
       : undefined,
+  );
+}
+
+export async function checkDebt(
+  studentId: string,
+  debtId: string,
+  expected: number,
+  amount: number,
+  session: ClientSession,
+) {
+  const debt = await PaymentModel.findOne({
+    _id: debtId,
+    studentId,
+    status: 'partial',
+    debtId: null,
+  }).session(session);
+  if (!debt || expected !== debtBalance(debt))
+    throw new AppError(
+      409,
+      'STALE_DEBT',
+      'ماندهٔ بدهی تغییر کرده یا تسویه شده است. صفحه را تازه‌سازی کنید.',
+    );
+  if (amount > expected)
+    throw new AppError(422, 'OVERPAYMENT', 'مبلغ پرداخت نباید بیشتر از ماندهٔ بدهی باشد.');
+  return debt;
+}
+// The supplemental payment is a separate cash flow. Only its parent can issue a period.
+export async function applySettlement(
+  payment: RecordOfPayment,
+  actor: string,
+  session: ClientSession,
+) {
+  const debt = await checkDebt(
+    String(payment.studentId),
+    String(payment.debtId),
+    payment.amountDueSnapshot,
+    payment.amount,
+    session,
+  );
+  debt.settledAmount = (debt.settledAmount ?? 0) + payment.amount;
+  const balance = debtBalance(debt);
+  const activate =
+    !balance && !(await BillingPeriod.exists({ paymentId: debt._id }).session(session));
+  if (!balance) {
+    debt.status = 'approved';
+    debt.settledAt = new Date();
+  }
+  await debt.save({ session });
+  if (activate) await startPeriod(debt, 'paid', actor, session, 'تسویه کامل شهریه');
+  await audit(actor, 'payment.settlement', String(payment._id), session);
+  const message = balance
+    ? 'پرداخت تکمیلی ثبت شد. ماندهٔ بدهی ' + formatToman(balance) + ' است.'
+    : activate
+      ? 'بدهی تسویه و دورهٔ شما فعال شد.'
+      : 'بدهی دورهٔ قبلی تسویه شد. تاریخ عضویت تغییر نکرد.';
+  await notify(
+    session,
+    payment.studentId,
+    'payment.settlement',
+    message,
+    'settlement:' + payment._id,
   );
 }

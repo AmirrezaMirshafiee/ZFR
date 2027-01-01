@@ -1032,6 +1032,107 @@ describe('training phase 4', () => {
     return published.body;
   }
 
+  it('records sets once, resumes with a frozen clock and shares only finished reports with the coach', async () => {
+    const f = await fixture(),
+      studentId = f.student._id;
+    const period = await BillingPeriod.create({
+      studentId,
+      startDate: tehranDate(),
+      endDate: addDays(tehranDate(), 30),
+    });
+    const { version } = await publish(f, 0);
+    const s = request.agent(app),
+      other = request.agent(app),
+      auth = await login(s, f.student.mobile);
+    const foreign = await user('student', { mobile: '09123456990' }),
+      otherLogin = await login(other, foreign.mobile);
+    const endpoint = '/api/v1/me/workouts',
+      key = { versionId: version.id, dayId: 'day1' };
+    const headers = { Origin: origin, 'X-ZFR-CSRF': auth.body.csrfToken };
+    const start = () => s.post(endpoint).set(headers).send(key);
+    await s.post(endpoint).set('Origin', origin).send(key).expect(403);
+    await other
+      .get(endpoint + '/current')
+      .query(key)
+      .expect(404);
+    await s
+      .post(endpoint)
+      .set(headers)
+      .send({ ...key, dayId: 'missing' })
+      .expect(404);
+    const [a, b] = await Promise.all([start(), start()]);
+    expect(a.status).toBe(201);
+    expect(a.body.id).toBe(b.body.id);
+    const path = endpoint + '/' + a.body.id,
+      progress = a.body.progress;
+    const edit = (revision: number, action: string, patch: object = {}) =>
+      s
+        .put(path)
+        .set(headers)
+        .send({ revision, action, progress: { ...progress, ...patch } });
+    await edit(0, 'finish').expect(422);
+    await edit(0, 'save', { sets: [] }).expect(422);
+    await edit(0, 'save', { timer: { kind: 'rest', index: 0, startMs: 500000 } }).expect(422);
+    await edit(0, 'save', { effort: 11 }).expect(422);
+    await edit(0, 'save', { sets: [[{ done: true, reps: '-1', kg: 'abc' }]] }).expect(422);
+    await other
+      .put(path)
+      .set({ Origin: origin, 'X-ZFR-CSRF': otherLogin.body.csrfToken })
+      .send({ revision: 0, action: 'save', progress })
+      .expect(404);
+    progress.sets[0][0] = { done: true, reps: '۱۲', kg: '۴۲٫۵' };
+    progress.note = 'تمرین بسیار خوب';
+    progress.effort = 8;
+    const paused = await edit(0, 'pause').expect(200);
+    expect(paused.body.progress.sets[0][0]).toMatchObject({ reps: '12', kg: '42.5' });
+    await edit(0, 'resume').expect(409);
+    await edit(1, 'finish').expect(409);
+    const state = await s
+      .get(endpoint + '/current')
+      .query(key)
+      .expect(200);
+    expect(state.body.open).toMatchObject({
+      running: false,
+      elapsedMs: paused.body.elapsedMs,
+      revision: 1,
+    });
+    expect((await s.get('/api/v1/me/dashboard')).body.resume).toMatchObject({
+      ...key,
+      running: false,
+    });
+    const reports = '/api/v1/students/' + studentId + '/workouts';
+    expect((await f.agent.get(reports)).body.total).toBe(0);
+    await edit(1, 'resume').expect(200);
+    const finishes = await Promise.all([edit(2, 'finish'), edit(2, 'finish')]);
+    expect(finishes.map((x) => x.status).sort()).toEqual([200, 409]);
+    await edit(3, 'save').expect(409);
+    expect((await s.get('/api/v1/me/dashboard')).body.resume).toBeNull();
+    expect(
+      (await f.agent.get(reports).query({ q: 'اسکوات' })).body.items[0].progress,
+    ).toMatchObject({ note: progress.note, effort: 8 });
+    expect((await other.get(endpoint)).body.total).toBe(0);
+    expect((await s.get(endpoint)).body.total).toBe(1);
+    expect(
+      (await f.agent.get('/api/v1/notifications?kind=program')).body.items.filter(
+        (x: { type: string }) => x.type === 'workout.completed',
+      ),
+    ).toHaveLength(1);
+    const again = await start().expect(201);
+    expect(again.body.id).not.toBe(a.body.id);
+    expect((await s.get(endpoint + '/current').query(key)).body.previous.id).toBe(a.body.id);
+    await BillingPeriod.updateOne(
+      { _id: period._id },
+      { $set: { status: 'expired', endDate: addDays(tehranDate(), -1) } },
+    );
+    await start().expect(403);
+    await s
+      .put(endpoint + '/' + again.body.id)
+      .set(headers)
+      .send({ revision: 0, action: 'save', progress })
+      .expect(403);
+    await s.get('/api/v1/me/versions/' + version.id).expect(200);
+    expect((await s.get(endpoint + '/current').query(key)).body.available).toBe(false);
+  });
   it('imports verified references once, filters stages and preserves edits and archives', async () => {
     const f = await fixture();
     const rows = exerciseCatalog();
@@ -1861,6 +1962,115 @@ describe('phase 5 payments and membership', () => {
     };
     return { id, c, s, post, receipt, info, settings, student, coach };
   }
+  it('keeps older debts discoverable and never reallocates an unrelated renewal', async () => {
+    const f = await setup();
+    const id = (await f.receipt(1000000, { paidAt: addDays(tehranDate(), -45) })).body.id;
+    await f.post('/payments/' + id + '/partial', { reason: 'قسط قبلی' }).expect(200);
+    const fresh = await f.receipt();
+    await f.post('/payments/' + fresh.body.id + '/approve').expect(200);
+    const report = (await f.c.get('/api/v1/reports/debtors')).body;
+    expect(report).toMatchObject({ total: 1, amount: 1000000 });
+    expect(report.items[0].href).toBe('/coach/payments?debt=' + id);
+    expect((await f.c.get('/api/v1/payments').query({ debt: id })).body.items[0].id).toBe(id);
+    expect(
+      (await f.c.get('/api/v1/reports/debtors').query({ from: tehranDate(), to: tehranDate() }))
+        .body.total,
+    ).toBe(0);
+    expect((await f.info()).body.debts[0].balance).toBe(1000000);
+  });
+  it('settles an original shortfall in installments without counting income or granting membership twice', async () => {
+    const f = await setup();
+    const id = (await f.receipt(800000)).body.id,
+      path = '/payments/' + id;
+    await f.post(path + '/partial', { reason: 'قسط اول' }).expect(200);
+    expect((await f.info()).body.debts[0]).toMatchObject({ id, balance: 1200000, extended: false });
+    const manual = (amount: number, expectedBalance = 1200000) =>
+      f.post(path + '/settle', {
+        requestId: crypto.randomUUID(),
+        amount,
+        expectedBalance,
+        method: 'pos',
+        paidAt: tehranDate(),
+      });
+    await manual(1200010).expect(422);
+    await manual(300000).expect(201);
+    await manual(300000).expect(409);
+    expect((await f.c.get('/api/v1/reports/debtors')).body.amount).toBe(900000);
+    expect(await BillingPeriod.countDocuments()).toBe(0);
+    expect((await f.settings(1, 4000000)).status).toBe(200);
+    const receipt = (amount: number, debtId = id) =>
+      f.receipt(amount, { expectedFee: 900000, debtId, settingsRevision: 2 });
+    const foreign = await PaymentModel.create({
+      studentId: new mongoose.Types.ObjectId(),
+      amountDueSnapshot: 1000000,
+      amount: 100000,
+      months: 1,
+      studentName: 'شاگرد دیگر',
+      method: 'cash',
+      paidAt: tehranDate(),
+      status: 'partial',
+    });
+    expect((await receipt(900000, String(foreign._id))).status).toBe(409);
+    expect((await receipt(920000)).status).toBe(422);
+    const first = await receipt(900000);
+    expect(first.status).toBe(201);
+    await manual(900000, 900000).expect(409);
+    await f.post('/payments/' + first.body.id + '/partial', { reason: 'ناقص' }).expect(422);
+    await f
+      .post('/payments/' + first.body.id + '/approve', { discount: 100, reason: 'تخفیف' })
+      .expect(422);
+    await f.post('/payments/' + first.body.id + '/reject', { reason: 'ناخوانا' }).expect(200);
+    expect((await f.info()).body.debts[0].balance).toBe(900000);
+    const second = await receipt(900000);
+    const confirm = () => f.post('/payments/' + second.body.id + '/approve');
+    expect((await Promise.all([confirm(), confirm()])).map((r) => r.status).sort()).toEqual([
+      200, 409,
+    ]);
+    expect((await f.info()).body.debts).toEqual([]);
+    expect((await f.c.get('/api/v1/reports/income')).body).toMatchObject({
+      amount: 2000000,
+      total: 3,
+    });
+    expect((await f.c.get('/api/v1/reports/debtors')).body).toMatchObject({
+      amount: 900000,
+      total: 1,
+    });
+    const parent = await PaymentModel.findById(id);
+    expect(parent?.amount).toBe(800000);
+    expect(parent?.settledAmount).toBe(1200000);
+    expect(String((await BillingPeriod.findOne())?.paymentId)).toBe(id);
+    await manual(900000, 900000).expect(409);
+    await f
+      .post('/students/' + f.id + '/periods', {
+        kind: 'exception',
+        paymentId: id,
+        reason: 'تکراری',
+      })
+      .expect(404);
+    expect(await BillingPeriod.countDocuments()).toBe(1);
+  });
+  it('preserves the original exception dates and serializes simultaneous cash settlements', async () => {
+    const f = await setup();
+    const id = (await f.receipt(500000)).body.id;
+    await f
+      .post('/payments/' + id + '/partial', { reason: 'توافق برای تسویه', exception: true })
+      .expect(200);
+    const before = (await f.info()).body;
+    const pay = () =>
+      f.post('/payments/' + id + '/settle', {
+        requestId: crypto.randomUUID(),
+        amount: 1500000,
+        expectedBalance: 1500000,
+        method: 'cash',
+        paidAt: tehranDate(),
+      });
+    expect((await Promise.all([pay(), pay()])).map((r) => r.status).sort()).toEqual([201, 409]);
+    expect((await f.info()).body).toMatchObject({ through: before.through, debts: [] });
+    expect(await BillingPeriod.countDocuments()).toBe(1);
+    expect((await f.c.get('/api/v1/reports/debtors')).body.amount).toBe(0);
+    expect((await f.c.get('/api/v1/reports/income')).body.amount).toBe(2000000);
+    expect((await f.s.get('/api/v1/me/payments')).body.items[0].debtId).toBe(id);
+  });
   it('does not open access on receipt or rejection, checks ownership and forbids duplicate pending payments', async () => {
     const f = await setup();
     expect((await f.s.get('/api/v1/payments')).status).toBe(403);
@@ -2627,6 +2837,7 @@ describe('phase 8 recovery and monitoring', () => {
         'students/:id',
         'students/:id/notes',
         'students/:id/membership',
+        'students/:id/workouts',
         'programs',
         'programs/:id',
         'programs/:id/versions',
@@ -2651,6 +2862,7 @@ describe('phase 8 recovery and monitoring', () => {
         'students/:id/periods',
         'payments/manual',
         'payments/:id/approve',
+        'payments/:id/settle',
         'payments/:id/partial',
         'payments/:id/reject',
         'programs',
@@ -2669,14 +2881,16 @@ describe('phase 8 recovery and monitoring', () => {
         'me/dashboard',
         'me/programs',
         'me/versions/:id',
+        'me/workouts',
+        'me/workouts/current',
         'me/membership',
         'me/payments',
         'me/profile',
         'me/overview',
       ],
       patch: ['me/profile'],
-      post: ['me/payments'],
-      put: [],
+      post: ['me/payments', 'me/workouts'],
+      put: ['me/workouts/:id'],
     };
     for (const [routes, agent, auth] of [
       [adminRoutes, learner, learnerAuth],

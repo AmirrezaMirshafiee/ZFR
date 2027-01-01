@@ -2,6 +2,7 @@
 import { useState, useRef, useEffect } from 'react';
 import { DayPicker } from '@daypicker/persian';
 import Link from 'next/link';
+import { useSearchParams } from 'next/navigation';
 import {
   CalendarDays,
   ChevronLeft,
@@ -27,6 +28,7 @@ import { FileLink, LoadState } from '../training/common';
 import { Skeleton } from '../ui/states';
 import { Button } from '../ui/button';
 import { Dialog } from '../ui/dialog';
+import { Execution } from './execution';
 import { SaveOffline } from './save-offline';
 
 const n = (x: number) => x.toLocaleString('fa-IR');
@@ -111,13 +113,30 @@ function ExerciseRow({ item, index, guide }: { item: Item; index: number; guide?
 }
 
 const asDate = (date: string) => new Date(date + 'T12:00:00+03:30');
-function Sessions({ version, today }: { version: ProgramVersion; today: string }) {
+function Sessions({
+  version,
+  today,
+  csrfToken,
+}: {
+  version: ProgramVersion;
+  today: string;
+  csrfToken: string;
+}) {
   const days = version.snapshot.days;
-  const [choice, choose] = useState<number | null>(null);
+  const sessionId = useSearchParams().get('session');
+  const choice = days.findIndex((d) => d.id === sessionId);
+  function choose(i: number) {
+    const target = days[i];
+    if (!target) return;
+    const url = new URL(window.location.href);
+    url.searchParams.set('session', target.id);
+    window.history.replaceState(null, '', url);
+  }
+  const [locked, lock] = useState(false);
   const [calendar, setCalendar] = useState(false);
   const dates = days.flatMap((day) => (day.date ? [day.date] : [])).sort();
   const match = days.findIndex((day) => day.date === today);
-  const index = choice ?? (match >= 0 ? match : 0);
+  const index = choice >= 0 ? choice : match >= 0 ? match : 0;
   const selected = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     const button = selected.current;
@@ -154,7 +173,7 @@ function Sessions({ version, today }: { version: ProgramVersion; today: string }
               title="تقویم جلسات"
               description="روزهای دارای جلسه یا استراحت قابل انتخاب هستند."
               trigger={
-                <Button variant="secondary" size="small">
+                <Button disabled={locked} variant="secondary" size="small">
                   <CalendarDays size={17} /> تقویم
                 </Button>
               }
@@ -184,6 +203,7 @@ function Sessions({ version, today }: { version: ProgramVersion; today: string }
               type="button"
               ref={index === i ? selected : null}
               key={d.id}
+              disabled={locked}
               aria-pressed={i === index}
               onClick={() => choose(i)}
             >
@@ -203,13 +223,13 @@ function Sessions({ version, today }: { version: ProgramVersion; today: string }
           ))}
         </div>
       </section>
-      <section className="card session-body" aria-live="polite">
+      <section className="card session-body">
         <div className="portal-between">
           <div>
             <p className="eyebrow">
               {day.date ? formatPersianDate(day.date) : 'جلسه ' + n(index + 1)}
             </p>
-            <h2>{day.title}</h2>
+            <h2 aria-live="polite">{day.title}</h2>
           </div>
           <span className="badge blue">
             {day.isRest ? (
@@ -227,7 +247,20 @@ function Sessions({ version, today }: { version: ProgramVersion; today: string }
         {day.isRest ? (
           <p className="muted">امروز برای بازیابی و استراحت در نظر گرفته شده است.</p>
         ) : (
-          <>
+          <Execution
+            key={day.id}
+            versionId={version.id}
+            day={day}
+            csrfToken={csrfToken}
+            lock={lock}
+            guide={(item, i) => (
+              <ExerciseRow
+                item={item}
+                index={i}
+                guide={item.exerciseId ? version.guides?.[item.exerciseId] : undefined}
+              />
+            )}
+          >
             {sessionParts(day).map(({ key, title, items, block }) => (
               <section
                 key={key}
@@ -243,12 +276,12 @@ function Sessions({ version, today }: { version: ProgramVersion; today: string }
                 {rows(items)}
               </section>
             ))}
-          </>
+          </Execution>
         )}
         <div className="portal-between session-next">
           <Button
             variant="secondary"
-            disabled={!index}
+            disabled={locked || !index}
             onClick={() => choose(index - 1)}
             size="small"
           >
@@ -259,7 +292,7 @@ function Sessions({ version, today }: { version: ProgramVersion; today: string }
           </span>
           <Button
             variant="secondary"
-            disabled={index >= days.length - 1}
+            disabled={locked || index >= days.length - 1}
             onClick={() => choose(index + 1)}
             size="small"
           >
@@ -270,7 +303,7 @@ function Sessions({ version, today }: { version: ProgramVersion; today: string }
     </>
   );
 }
-export function StudentVersion({ id }: { id: string }) {
+export function StudentVersion({ id, csrfToken }: { id: string; csrfToken: string }) {
   const r = resource(panelApi.useMyVersionQuery(id, { refetchOnMountOrArgChange: true }));
   const dashboard = panelApi.useDashboardQuery(undefined, { refetchOnMountOrArgChange: true });
   const v = r.data;
@@ -308,7 +341,12 @@ export function StudentVersion({ id }: { id: string }) {
         </p>
         {p.goal && <p>{p.goal}</p>}
       </header>
-      <Sessions key={id} version={v} today={dashboard.currentData?.today ?? tehranDate()} />
+      <Sessions
+        csrfToken={csrfToken}
+        key={id}
+        version={v}
+        today={dashboard.currentData?.today ?? tehranDate()}
+      />
       {dashboard.isLoading && <Skeleton shape="detail" />}
       {dashboard.currentData?.active?.id === id && !!p.days.length && <SaveOffline version={v} />}
     </div>

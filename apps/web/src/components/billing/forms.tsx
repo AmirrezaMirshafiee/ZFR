@@ -11,6 +11,9 @@ import {
   partialSchema,
   rejectSchema,
   receiptSchema,
+  settlementSchema,
+  debtBalance,
+  type Debt,
   parseToman,
   tehranDate,
   fromJalaliInput,
@@ -228,7 +231,11 @@ function SettingsEditor({ initial, ...props }: FormProps & { initial: BillingSet
     </RecordForm>
   );
 }
-export function ReceiptForm({ info, ...props }: FormProps & { info: Membership }) {
+export function ReceiptForm({
+  info,
+  debt,
+  ...props
+}: FormProps & { info: Membership; debt?: Debt }) {
   const api = useCommand();
   const [file, setFile] = useState<File | null>(null);
   const [fileError, setFileError] = useState('');
@@ -243,11 +250,13 @@ export function ReceiptForm({ info, ...props }: FormProps & { info: Membership }
         if (!file) throw Error('فایل رسید را انتخاب کنید.');
         const values = receiptSchema.omit({ receiptFileId: true }).parse({
           ...quote(info),
+          ...(debt ? { debtId: debt.id, months: debt.months, expectedFee: debt.balance } : {}),
           paidAt: fromJalaliInput(str(d, 'paidAt')),
           amount: amount(d),
           trackingNo: str(d, 'trackingNo'),
           cardLast4: str(d, 'cardLast4'),
         });
+        if (debt && values.amount > debt.balance) throw Error('مبلغ از ماندهٔ بدهی بیشتر است.');
         let receiptFileId = uploaded;
         if (!receiptFileId) {
           const data = new FormData();
@@ -310,9 +319,15 @@ export function ReceiptForm({ info, ...props }: FormProps & { info: Membership }
           </small>
         )}
       </label>
-      <DepositFields fee={info.fee!} />
+      <DepositFields fee={debt?.balance ?? info.fee!} />
       <p className="bill-hint">
-        <ShieldCheck size={18} /> پس از تأیید واریز توسط مربی، دورهٔ شما فعال می‌شود.
+        <ShieldCheck size={18} />{' '}
+        {debt
+          ? 'پس از تأیید مربی از بدهی ' +
+            formatPersianDate(debt.paidAt) +
+            ' کسر می‌شود. ماندهٔ فعلی ' +
+            formatToman(debt.balance)
+          : 'پس از تأیید واریز توسط مربی، دورهٔ شما فعال می‌شود.'}
       </p>
     </RecordForm>
   );
@@ -424,7 +439,7 @@ export function ManualForm(props: FormProps) {
 }
 export function ReviewForm({ payment: p, ...props }: FormProps & { payment: Payment }) {
   const api = useCommand();
-  const missing = Math.max(0, p.amountDueSnapshot - p.amount);
+  const missing = p.debtId ? 0 : debtBalance(p);
   const later = p.status === 'partial';
   const [mode, setMode] = useState(later ? 'exception' : missing ? 'partial' : 'approve');
   const [checked, setChecked] = useState(false);
@@ -434,7 +449,15 @@ export function ReviewForm({ payment: p, ...props }: FormProps & { payment: Paym
     <RecordForm
       {...props}
       disabled={!reject && !checked}
-      label={reject ? 'ثبت رد رسید' : mode === 'partial' ? 'ثبت بدون تمدید' : 'تأیید و تمدید عضویت'}
+      label={
+        reject
+          ? 'ثبت رد رسید'
+          : p.debtId
+            ? 'تأیید پرداخت بدهی'
+            : mode === 'partial'
+              ? 'ثبت بدون تمدید'
+              : 'تأیید و تمدید عضویت'
+      }
       success="نتیجه بررسی ثبت شد."
       submit={async (d) => {
         const reason = str(d, 'reason') || undefined;
@@ -460,7 +483,9 @@ export function ReviewForm({ payment: p, ...props }: FormProps & { payment: Paym
             setChecked(false);
           }}
         >
-          {!missing && <option value="approve">تأیید و تمدید</option>}
+          {!missing && (
+            <option value="approve">{p.debtId ? 'تأیید پرداخت بدهی' : 'تأیید و تمدید'}</option>
+          )}
           {missing > 0 && (
             <>
               <option value="partial">ناقص، بدون تمدید</option>
@@ -491,6 +516,52 @@ export function ReviewForm({ payment: p, ...props }: FormProps & { payment: Paym
           واریز را در حساب بانکی بررسی کردم.
         </label>
       )}
+    </RecordForm>
+  );
+}
+
+export function SettlementForm({ payment: p, ...props }: FormProps & { payment: Payment }) {
+  const api = useCommand();
+  const [requestId] = useState(() => crypto.randomUUID());
+  const [checked, check] = useState(false);
+  const balance = debtBalance(p);
+  return (
+    <RecordForm
+      {...props}
+      label="ثبت پرداخت بدهی"
+      success="پرداخت بابت بدهی ثبت شد."
+      disabled={!checked}
+      submit={async (d) => {
+        const body = settlementSchema.parse({
+          requestId,
+          expectedBalance: balance,
+          method: str(d, 'method'),
+          amount: amount(d),
+          trackingNo: str(d, 'trackingNo'),
+          paidAt: fromJalaliInput(str(d, 'paidAt')),
+        });
+        if (body.amount > balance) throw Error('مبلغ از ماندهٔ بدهی بیشتر است.');
+        return api('/payments/' + p.id + '/settle', {
+          method: 'POST',
+          csrfToken: props.csrfToken,
+          body,
+        });
+      }}
+    >
+      <strong>
+        {p.studentName} · {formatPersianDate(p.paidAt)}
+      </strong>
+      <p>ماندهٔ بدهی {formatToman(balance)}</p>
+      <p className="bill-hint">
+        {p.period
+          ? 'این دوره قبلاً تمدید شده است. تاریخ عضویت تغییر نمی‌کند.'
+          : 'پس از تسویهٔ کامل، همین دوره فعال می‌شود.'}
+      </p>
+      <DepositFields fee={balance} manual />
+      <label className="verify-transfer">
+        <input type="checkbox" checked={checked} onChange={(e) => check(e.target.checked)} />
+        دریافت مبلغ را تأیید می‌کنم.
+      </label>
     </RecordForm>
   );
 }

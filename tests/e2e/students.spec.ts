@@ -13,6 +13,8 @@ async function noOverflow(page: Page) {
   );
 }
 async function capture(page: Page, path: string) {
+  // Sonner pauses dismissal while the pointer is over the notification stack.
+  await page.mouse.move(2, 2);
   await expect(page.locator('[data-sonner-toast]')).toHaveCount(0);
   await page.evaluate(async () => {
     await document.fonts.ready;

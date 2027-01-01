@@ -19,6 +19,8 @@ import {
   methodLabels,
   paymentLabels,
   type Membership,
+  type Debt,
+  debtBalance,
   type Payment,
 } from '@zfr/shared';
 import { panelApi, resource } from '@/store/data';
@@ -30,7 +32,7 @@ import { EmptyState } from '../ui/states';
 import { Skeleton } from '../ui/states';
 import { FileLink, LoadState } from '../training/common';
 import { MembershipStatus } from './membership';
-import { ManualForm, SettingsForm, ReceiptForm, ReviewForm } from './forms';
+import { SettlementForm, ManualForm, SettingsForm, ReceiptForm, ReviewForm } from './forms';
 
 function CardDetails({ card }: { card: NonNullable<Membership['card']> }) {
   const [copied, setCopied] = useState(false);
@@ -97,14 +99,16 @@ function Renewal({ info, onReceipt }: { info: Membership; onReceipt: () => void 
       </div>
       {!info.pending && (
         <div className="renewal-pay">
-          {info.card && !!info.fee ? (
+          {info.card && (!!info.fee || !!info.debts?.length) ? (
             <>
               <CardDetails card={info.card} />
               {info.card.note && <p className="muted">{info.card.note}</p>}
-              <Button variant="accent" onClick={onReceipt}>
-                <Upload size={19} />
-                واریز کردم، ارسال رسید
-              </Button>
+              {!!info.fee && (
+                <Button variant="accent" onClick={onReceipt}>
+                  <Upload size={19} />
+                  {info.debts?.length ? 'ارسال رسید برای دورهٔ تازه' : 'واریز کردم، ارسال رسید'}
+                </Button>
+              )}
             </>
           ) : (
             <div className="bill-hint">
@@ -156,11 +160,13 @@ function ReceiptImage({ id }: { id: string }) {
 function Status({ p }: { p: Payment }) {
   return (
     <span className={'bill-status ' + p.status}>
-      {p.method === 'free'
-        ? 'رایگان'
-        : p.period?.kind === 'exception'
-          ? 'تمدید استثنایی'
-          : paymentLabels[p.status]}
+      {p.settledAt
+        ? 'تسویه‌شده'
+        : p.method === 'free'
+          ? 'رایگان'
+          : p.period?.kind === 'exception'
+            ? 'تمدید استثنایی'
+            : paymentLabels[p.status]}
     </span>
   );
 }
@@ -179,7 +185,10 @@ function Details({ p }: { p: Payment }) {
       <dl>
         {[
           ['مبلغ واریزی', formatToman(p.amount)],
-          ['شهریه ثبت‌شده', formatToman(p.amountDueSnapshot)],
+          [p.debtId ? 'مانده در زمان واریز' : 'شهریه ثبت‌شده', formatToman(p.amountDueSnapshot)],
+          ['بابت بدهی', p.debtDate && formatPersianDate(p.debtDate)],
+          ['جمع واریزهای تکمیلی', p.settledAmount ? formatToman(p.settledAmount) : ''],
+          ['ماندهٔ بدهی', p.status === 'partial' || p.settledAt ? formatToman(debtBalance(p)) : ''],
           ['مدت دوره', p.months.toLocaleString('fa-IR') + ' ماه شمسی'],
           ['تاریخ واریز', formatPersianDate(p.paidAt)],
           ['روش ثبت', methodLabels[p.method]],
@@ -211,17 +220,34 @@ function Details({ p }: { p: Payment }) {
 }
 type Modal =
   | { kind: 'settings' | 'manual' }
-  | { kind: 'submit'; info: Membership }
+  | { kind: 'submit'; info: Membership; debt?: Debt }
+  | { kind: 'settle'; payment: Payment }
   | { kind: 'review'; payment: Payment };
 const canReview = (p: Payment) => p.status === 'pending' || (p.status === 'partial' && !p.period);
-export function Payments({ self, csrfToken }: { self: boolean; csrfToken: string }) {
+export function Payments({
+  self,
+  csrfToken,
+  debt,
+}: {
+  self: boolean;
+  csrfToken: string;
+  debt?: string;
+}) {
   const [modal, open] = useState<Modal | null>(null),
     [busy, setBusy] = useState(false);
-  const [queue, setQueue] = useState(!self);
+  const [target, setTarget] = useState(debt);
+  const [queue, setQueue] = useState(!self && !debt);
   const list = useList(self ? 'my-payments' : queue ? 'payment-queue' : 'payment-history');
   const result = resource(
     panelApi.usePaymentsQuery(
-      { self, params: queue ? { ...list.params, status: 'pending' } : list.params },
+      {
+        self,
+        params: target
+          ? { debt: target }
+          : queue
+            ? { ...list.params, status: 'pending' }
+            : list.params,
+      },
       { pollingInterval: 60000, skipPollingIfUnfocused: true },
     ),
   );
@@ -236,6 +262,7 @@ export function Payments({ self, csrfToken }: { self: boolean; csrfToken: string
   const data = result.data;
   const done = () => {
     open(null);
+    setTarget(undefined);
     list.reset();
   };
   const props = { csrfToken, busy, setBusy, done };
@@ -285,10 +312,31 @@ export function Payments({ self, csrfToken }: { self: boolean; csrfToken: string
             <p>
               {last.status === 'rejected'
                 ? 'پیش از واریز مجدد، دلیل رد را بررسی کنید. می‌توانید تصویر اصلاح‌شدهٔ همان رسید را بفرستید.'
-                : 'پیش از واریز دوباره، مبلغ باقی‌مانده را با مربی بررسی کنید.'}
+                : 'برای پرداخت مانده، گزینهٔ تسویه بدهی را انتخاب کنید.'}
             </p>
           </div>
         )}
+      {self &&
+        membership.data?.debts?.map((d) => (
+          <section className="card debt-line" key={d.id}>
+            <div>
+              <h2>ماندهٔ بدهی · {formatToman(d.balance)}</h2>
+              <p>
+                واریز {formatPersianDate(d.paidAt)} ·{' '}
+                {d.extended
+                  ? 'این دوره قبلاً فعال شده و دوباره تمدید نمی‌شود.'
+                  : 'پس از تسویهٔ کامل، دوره فعال می‌شود.'}
+              </p>
+            </div>
+            <Button
+              variant="accent"
+              disabled={membership.data?.pending || !membership.data?.card}
+              onClick={() => open({ kind: 'submit', info: membership.data!, debt: d })}
+            >
+              تسویه بدهی
+            </Button>
+          </section>
+        ))}
       {self ? (
         membership.data ? (
           <Renewal
@@ -321,10 +369,24 @@ export function Payments({ self, csrfToken }: { self: boolean; csrfToken: string
           <h2>سوابق پرداخت</h2>
         ) : (
           <div className="bill-tabs">
-            <button type="button" aria-pressed={queue} onClick={() => setQueue(true)}>
+            <button
+              type="button"
+              aria-pressed={queue}
+              onClick={() => {
+                setTarget(undefined);
+                setQueue(true);
+              }}
+            >
               صف بررسی {data && <span>{data.pending.toLocaleString('fa-IR')}</span>}
             </button>
-            <button type="button" aria-pressed={!queue} onClick={() => setQueue(false)}>
+            <button
+              type="button"
+              aria-pressed={!queue}
+              onClick={() => {
+                setTarget(undefined);
+                setQueue(false);
+              }}
+            >
               تاریخچه پرداخت
             </button>
           </div>
@@ -345,29 +407,41 @@ export function Payments({ self, csrfToken }: { self: boolean; csrfToken: string
           تازه‌سازی
         </Button>
       </div>
-      <ListControls
-        key={list.key}
-        list={list}
-        label="فیلتر پرداخت‌ها"
-        busy={result.loading}
-        placeholder={self ? 'کد پیگیری یا توضیح…' : 'نام شاگرد یا کد پیگیری…'}
-        filters={
-          queue
-            ? []
-            : [
-                {
-                  name: 'status',
-                  label: 'وضعیت پرداخت',
-                  options: { all: 'همه وضعیت‌ها', ...paymentLabels },
-                },
-                {
-                  name: 'method',
-                  label: 'روش پرداخت',
-                  options: { all: 'همه روش‌ها', ...methodLabels },
-                },
-              ]
-        }
-      />
+      {target ? (
+        <Button
+          variant="secondary"
+          onClick={() => {
+            setTarget(undefined);
+            list.reset();
+          }}
+        >
+          نمایش همهٔ پرداخت‌ها
+        </Button>
+      ) : (
+        <ListControls
+          key={list.key}
+          list={list}
+          label="فیلتر پرداخت‌ها"
+          busy={result.loading}
+          placeholder={self ? 'کد پیگیری یا توضیح…' : 'نام شاگرد یا کد پیگیری…'}
+          filters={
+            queue
+              ? []
+              : [
+                  {
+                    name: 'status',
+                    label: 'وضعیت پرداخت',
+                    options: { all: 'همه وضعیت‌ها', ...paymentLabels },
+                  },
+                  {
+                    name: 'method',
+                    label: 'روش پرداخت',
+                    options: { all: 'همه روش‌ها', ...methodLabels },
+                  },
+                ]
+          }
+        />
+      )}
       {!data ? (
         <LoadState error={result.error} reload={result.reload} />
       ) : data.items.length ? (
@@ -385,17 +459,32 @@ export function Payments({ self, csrfToken }: { self: boolean; csrfToken: string
               </div>
               <div className="payment-amount">
                 {!self && <b>{formatToman(p.amount)}</b>}
-                <span className="muted">{methodLabels[p.method]}</span>
+                <span className="muted">
+                  {p.debtId ? 'پرداخت بدهی · ' : ''}
+                  {methodLabels[p.method]}
+                </span>
+                {p.status === 'partial' && <small>مانده {formatToman(debtBalance(p))}</small>}
               </div>
               <Status p={p} />
-              <Button
-                size="small"
-                variant={queue ? 'primary' : 'secondary'}
-                onClick={() => open({ kind: 'review', payment: p })}
-              >
-                {queue ? 'بررسی رسید' : 'جزئیات'}
-                <ArrowLeft size={16} />
-              </Button>
+              <div className="payment-actions">
+                {!self && p.status === 'partial' && debtBalance(p) > 0 && (
+                  <Button
+                    size="small"
+                    variant="accent"
+                    onClick={() => open({ kind: 'settle', payment: p })}
+                  >
+                    تسویه بدهی
+                  </Button>
+                )}
+                <Button
+                  size="small"
+                  variant={queue ? 'primary' : 'secondary'}
+                  onClick={() => open({ kind: 'review', payment: p })}
+                >
+                  {queue ? 'بررسی رسید' : 'جزئیات'}
+                  <ArrowLeft size={16} />
+                </Button>
+              </div>
             </article>
           ))}
         </section>
@@ -424,21 +513,26 @@ export function Payments({ self, csrfToken }: { self: boolean; csrfToken: string
         }}
         busy={busy}
         title={
-          modal?.kind === 'settings'
-            ? 'کارت و شهریه'
-            : modal?.kind === 'manual'
-              ? 'ثبت دستی پرداخت یا دوره'
-              : modal?.kind === 'submit'
-                ? 'ارسال رسید'
-                : !self && review && canReview(review)
-                  ? 'بررسی رسید'
-                  : 'جزئیات پرداخت'
+          modal?.kind === 'settle'
+            ? 'ثبت تسویه بدهی'
+            : modal?.kind === 'submit' && modal.debt
+              ? 'ارسال رسید تسویه بدهی'
+              : modal?.kind === 'settings'
+                ? 'کارت و شهریه'
+                : modal?.kind === 'manual'
+                  ? 'ثبت دستی پرداخت یا دوره'
+                  : modal?.kind === 'submit'
+                    ? 'ارسال رسید'
+                    : !self && review && canReview(review)
+                      ? 'بررسی رسید'
+                      : 'جزئیات پرداخت'
         }
         description={review ? 'اطلاعات ثبت‌شده در زمان واریز' : 'مبالغ را به تومان وارد کنید.'}
       >
         {modal?.kind === 'settings' && <SettingsForm {...props} />}
         {modal?.kind === 'manual' && <ManualForm {...props} />}
-        {modal?.kind === 'submit' && <ReceiptForm {...props} info={modal.info} />}
+        {modal?.kind === 'submit' && <ReceiptForm {...props} info={modal.info} debt={modal.debt} />}
+        {modal?.kind === 'settle' && <SettlementForm {...props} payment={modal.payment} />}
         {review && (
           <>
             <Details p={review} />

@@ -4,6 +4,8 @@ import mongoose from 'mongoose';
 import { z } from 'zod';
 import {
   approveSchema,
+  settlementSchema,
+  debtBalance,
   billingSettingsSchema,
   manualSchema,
   objectIdSchema,
@@ -19,11 +21,21 @@ import { AppError } from '../../core/errors.js';
 import { PrivateFile, User } from '../../core/models.js';
 import { listQuery, order, pageResult, search } from '../../core/list.js';
 import { BillingPeriod, PaymentModel, Settings } from './models.js';
-import { audit, checkQuote, getSettings, lockStudent, membership, reviewed } from './service.js';
+import {
+  applySettlement,
+  checkDebt,
+  audit,
+  checkQuote,
+  getSettings,
+  lockStudent,
+  membership,
+  reviewed,
+} from './service.js';
 
 const coach = requireRole('coach'),
   student = requireRole('student');
 const filters = listQuery.extend({
+  debt: objectIdSchema.optional(),
   status: z.enum(['pending', 'approved', 'rejected', 'partial']).optional(),
   method: z.enum(['card', 'cash', 'transfer', 'pos', 'free']).optional(),
 });
@@ -44,6 +56,7 @@ async function payments(query: unknown, studentId?: string) {
   const scope = studentId ? { studentId } : {};
   const filter = {
     ...scope,
+    ...(q.debt ? { _id: q.debt } : {}),
     ...search(q.q, ...(studentId ? ['trackingNo', 'reason'] : ['studentName', 'trackingNo'])),
     ...(q.status ? { status: q.status } : {}),
     ...(q.method ? { method: q.method } : {}),
@@ -68,6 +81,12 @@ async function payments(query: unknown, studentId?: string) {
           { $match: { count: { $gt: 1 } } },
         ])
       : [];
+  const parentIds = rows.flatMap((p) => (p.debtId ? [p.debtId] : []));
+  const parents = parentIds.length
+    ? await PaymentModel.find({ ...scope, _id: { $in: parentIds } })
+        .select('paidAt studentId')
+        .lean()
+    : [];
   const items = rows.map((p) => {
     const period = byPayment.get(String(p._id));
     return {
@@ -78,6 +97,11 @@ async function payments(query: unknown, studentId?: string) {
       method: p.method,
       months: p.months,
       amount: p.amount,
+      debtId: p.debtId?.toString(),
+      debtDate: parents.find((d) => d._id.equals(p.debtId!) && d.studentId.equals(p.studentId))
+        ?.paidAt,
+      settledAmount: p.settledAmount ?? 0,
+      settledAt: p.settledAt?.toISOString(),
       amountDueSnapshot: p.amountDueSnapshot,
       discount: p.discount,
       paidAt: p.paidAt,
@@ -141,7 +165,13 @@ export function billingRouter() {
     const id = await mongoose.connection.transaction(async (session) => {
       const user = await lockStudent(studentId, session);
       const info = await membership(studentId, session);
-      const due = checkQuote(info, b);
+      const debt = b.debtId
+        ? await checkDebt(studentId, b.debtId, b.expectedFee, b.amount, session)
+        : null;
+      if (debt && (info.settingsRevision !== b.settingsRevision || debt.months !== b.months))
+        invalid('اطلاعات واریز تغییر کرده است. صفحه را تازه‌سازی کنید.');
+      if (info.pending) throw new AppError(409, 'PENDING_EXISTS', 'یک رسید در انتظار بررسی است.');
+      const due = debt ? debtBalance(debt) : checkQuote(info, b);
       if (!info.card) invalid('شماره کارت مقصد هنوز ثبت نشده است.');
       const file = await PrivateFile.findOne({
         _id: b.receiptFileId,
@@ -157,7 +187,8 @@ export function billingRouter() {
             studentName: user.name,
             amount: b.amount,
             amountDueSnapshot: due,
-            months: info.months,
+            months: debt?.months ?? info.months,
+            debtId: debt?._id,
             paidAt: b.paidAt,
             trackingNo: b.trackingNo,
             cardLast4: b.cardLast4,
@@ -219,6 +250,12 @@ export function billingRouter() {
           throw new AppError(404, 'NOT_FOUND', 'پرداخت پیدا نشد.');
         }
         if (action !== 'reject') await lockStudent(String(payment.studentId), session);
+        if (payment.debtId && action !== 'reject') {
+          if (action !== 'approve' || discount)
+            invalid('رسید تسویه فقط قابل تأیید بدون تخفیف یا رد است.');
+          await applySettlement(payment, actor, session);
+          return;
+        }
         if (action === 'approve') checkAmount(payment.amount, payment.amountDueSnapshot, discount);
         if (action === 'partial' && payment.amount >= payment.amountDueSnapshot)
           invalid('مبلغ واریز کمتر از شهریه نیست.');
@@ -232,6 +269,39 @@ export function billingRouter() {
       res.json({ id, status });
     });
   }
+  r.post('/payments/:id/settle', coach, csrf, async (req, res) => {
+    const debtId = objectIdSchema.parse(req.params.id),
+      b = settlementSchema.parse(req.body),
+      actor = principal(req).user.id;
+    const id = await mongoose.connection.transaction(async (session) => {
+      const original = await PaymentModel.findById(debtId).select('studentId').session(session);
+      if (!original) throw new AppError(404, 'NOT_FOUND', 'پرداخت پیدا نشد.');
+      const studentId = String(original.studentId),
+        user = await lockStudent(studentId, session);
+      if (await PaymentModel.exists({ studentId, status: 'pending' }).session(session))
+        throw new AppError(409, 'PENDING_EXISTS', 'ابتدا رسید در صف بررسی را تعیین تکلیف کنید.');
+      const debt = await checkDebt(studentId, debtId, b.expectedBalance, b.amount, session);
+      const supplement = new PaymentModel({
+        studentId,
+        studentName: user.name,
+        amount: b.amount,
+        amountDueSnapshot: b.expectedBalance,
+        months: debt.months,
+        debtId,
+        method: b.method,
+        requestId: b.requestId,
+        trackingNo: b.trackingNo,
+        paidAt: b.paidAt,
+        status: 'approved',
+        reviewedAt: new Date(),
+        reviewedBy: actor,
+      });
+      await supplement.save({ session });
+      await applySettlement(supplement, actor, session);
+      return String(supplement._id);
+    });
+    res.status(201).json({ id });
+  });
   r.post('/payments/manual', coach, csrf, async (req, res) => {
     const b = manualSchema.parse(req.body),
       actor = principal(req).user.id;

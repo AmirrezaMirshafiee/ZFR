@@ -1,4 +1,5 @@
 'use client';
+import { WorkoutHistory } from '../student/workout-history';
 import { MembershipSummary } from '../billing/membership';
 import { api as fetchFile } from '@/lib/api';
 import { panelApi, resource } from '@/store/data';
@@ -459,6 +460,7 @@ export function StudentDetail({
           ) : (
             <div className="profile-info-grid">
               <MembershipSummary studentId={self ? 'me' : student.id} />
+              <WorkoutHistory studentId={self ? 'me' : student.id} />
               <section className="card">
                 <h2>اطلاعات فردی</h2>
                 <dl>

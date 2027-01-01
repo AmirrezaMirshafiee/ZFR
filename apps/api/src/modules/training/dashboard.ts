@@ -6,6 +6,7 @@ import {
   type PaymentStatus,
   type StudentDashboard,
 } from '@zfr/shared';
+import { WorkoutLog } from './workout-model.js';
 import { Session } from '../../core/models.js';
 import { PaymentModel } from '../billing/models.js';
 import { AccessGrant, BillingPeriod, Notification, Version } from './models.js';
@@ -40,13 +41,30 @@ export async function dashboard(studentId: string, sessionId: string): Promise<S
       .sort({ publishedAt: -1, _id: -1 })
       .select('snapshot number')
       .lean();
-  const [scheduled, locked, extended] = await Promise.all([
+  const [scheduled, locked, extended, unfinished] = await Promise.all([
     findPlan(true),
     Version.exists({ ...current, _id: { $nin: ids } }),
     payment?.status === 'partial'
       ? BillingPeriod.exists({ studentId, paymentId: payment._id })
       : null,
+    period?.status === 'active'
+      ? WorkoutLog.find({ studentId, open: true, versionId: { $in: ids } })
+          .sort({ updatedAt: -1 })
+          .select('versionId dayId dayTitle runningSince')
+          .lean()
+      : [],
   ]);
+  const available = unfinished.length
+    ? new Set(
+        (
+          await Version.distinct('_id', {
+            ...accessible,
+            _id: { $in: unfinished.map((w) => w.versionId) },
+          })
+        ).map(String),
+      )
+    : new Set<string>();
+  const resume = unfinished.find((w) => available.has(String(w.versionId)));
   const plan = scheduled ?? (await findPlan(false));
   const snapshot = plan?.snapshot as ProgramInput | undefined;
   const index = snapshot?.days.findIndex((day) => day.date === today) ?? -1;
@@ -62,6 +80,14 @@ export async function dashboard(studentId: string, sessionId: string): Promise<S
     : 0;
   return {
     today,
+    resume: resume
+      ? {
+          versionId: String(resume.versionId),
+          dayId: resume.dayId,
+          title: resume.dayTitle,
+          running: !!resume.runningSince,
+        }
+      : null,
     membership: {
       status: membershipState(today, through),
       through,

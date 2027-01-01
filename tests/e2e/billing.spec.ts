@@ -196,7 +196,7 @@ test('expired member stays locked until coach confirms one exception for a parti
   try {
     await login(student, '09120000016');
     await expect(student.locator('.term-ring')).toContainText('منقضی');
-    await expect(student.locator('.locked-plan')).toContainText('برای تسویه با مربی هماهنگ کنید');
+    await expect(student.locator('.locked-plan')).toContainText('رسید تسویه بدهی را بفرستید');
     await student.goto('/student/programs');
     await expect(student.locator('.locked-plan')).toBeVisible();
     await expect(student.locator('.archive-entry')).toHaveCount(0);
@@ -224,6 +224,61 @@ test('expired member stays locked until coach confirms one exception for a parti
     await expect(student.locator('.term-info .active')).toBeVisible();
     await expect(student.locator('.payment-row')).toContainText('تمدید استثنایی');
     await expect(student.getByText('پرداخت اخیر ناقص است')).toHaveCount(0);
+    const through = await student.locator('.term-info p').innerText();
+    await page.keyboard.press('Escape');
+    await row.getByRole('button', { name: 'تسویه بدهی' }).click();
+    const amount = dialog.getByLabel('مبلغ واریزی (تومان)');
+    await expect(amount).toHaveValue('1000000');
+    await amount.fill('۱۰۰۰۰۰۱');
+    await dialog.getByRole('checkbox').check();
+    await dialog.getByRole('button', { name: 'ثبت پرداخت بدهی' }).click();
+    await expect(dialog.getByRole('alert')).toContainText('بیشتر');
+    await amount.fill('۴۰۰۰۰۰');
+    await dialog.getByRole('button', { name: 'ثبت پرداخت بدهی' }).click();
+    await expect(dialog).toHaveCount(0);
+    await expect(
+      row.filter({ has: page.getByRole('button', { name: 'تسویه بدهی' }) }),
+    ).toContainText('۶۰۰٬۰۰۰');
+    const config = await (await page.request.get('/api/v1/settings')).json();
+    if (!config.card) {
+      const { csrfToken } = await (await page.request.get('/api/v1/auth/me')).json();
+      const saved = await page.request.put('/api/v1/settings', {
+        headers: { 'X-ZFR-CSRF': csrfToken, Origin: new URL(page.url()).origin },
+        data: {
+          revision: config.revision,
+          defaultFee: 18000000,
+          card: { number: '4111111111111111', holder: 'مربی آزمایشی', bank: 'بانک تست' },
+        },
+      });
+      expect(saved.ok()).toBe(true);
+    }
+    await student.reload();
+    await expect(student.locator('.debt-line')).toContainText('۶۰۰٬۰۰۰');
+    await student.getByRole('button', { name: 'تسویه بدهی' }).click();
+    const supplement = student.getByRole('dialog');
+    await expect(supplement.getByLabel('مبلغ واریزی (تومان)')).toHaveValue('600000');
+    await supplement.locator('input[type=file]').setInputFiles({
+      name: 'debt.png',
+      mimeType: 'image/png',
+      buffer: await sharp({
+        create: { width: 260, height: 130, channels: 3, background: '#dde4eb' },
+      })
+        .png()
+        .toBuffer(),
+    });
+    await supplement.getByRole('button', { name: 'ارسال برای مربی' }).click();
+    await expect(supplement).toHaveCount(0);
+    await expect(student.getByRole('button', { name: 'تسویه بدهی' })).toBeDisabled();
+    await page.goto('/coach/payments');
+    await page.getByRole('button', { name: 'بررسی رسید', exact: true }).click();
+    await expect(dialog).toContainText('بابت بدهی');
+    await dialog.getByRole('checkbox').check();
+    await dialog.getByRole('button', { name: 'تأیید پرداخت بدهی' }).click();
+    await expect(dialog).toHaveCount(0);
+    await student.reload();
+    await expect(student.locator('.term-info p')).toHaveText(through);
+    await expect(student.locator('.payment-row').filter({ hasText: 'تسویه‌شده' })).toHaveCount(1);
+    await expect(student.locator('.debt-line')).toHaveCount(0);
   } finally {
     await student.close();
   }

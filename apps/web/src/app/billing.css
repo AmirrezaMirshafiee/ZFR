@@ -524,3 +524,29 @@
     margin-block: 20px 14px;
   }
 }
+.debt-line,
+.payment-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.debt-line {
+  padding: 18px;
+  border-inline-start: 4px solid var(--accent);
+}
+.debt-line h2 {
+  font-weight: 800;
+}
+.debt-line p,
+.payment-amount small {
+  font-size: 0.84rem;
+  color: var(--muted);
+}
+.payment-actions {
+  justify-content: flex-end;
+}
+.payment-row .payment-actions .button {
+  white-space: nowrap;
+}

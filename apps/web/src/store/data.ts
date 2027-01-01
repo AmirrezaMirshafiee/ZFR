@@ -2,6 +2,8 @@ import { createApi, type BaseQueryFn } from '@reduxjs/toolkit/query/react';
 import { api, ApiError, type RequestOptions } from '../lib/api';
 import type {
   Operations,
+  Workout,
+  WorkoutState,
   Dashboard,
   ReportKind,
   ReportPage,
@@ -27,6 +29,7 @@ type ArchiveItem = Pick<
 > & { snapshot: Pick<ProgramVersion['snapshot'], 'title' | 'startDate' | 'endDate'> };
 type Page<T> = { items: T[]; total: number; pages: number; page: number };
 type Notice = {
+  studentId?: string;
   readAt: string | null;
   id: string;
   type: string;
@@ -79,6 +82,7 @@ export const tags = [
   'Calendar',
   'Notifications',
   'MyPrograms',
+  'Workouts',
 ] as const;
 type Tag = (typeof tags)[number];
 export function changes(path: string): Tag[] {
@@ -235,6 +239,16 @@ export const panelApi = createApi({
       query: (id) => url('/me/versions/' + id),
       providesTags: ['MyPrograms'],
       keepUnusedDataFor: 0,
+    }),
+    currentWorkout: build.query<WorkoutState, { versionId: string; dayId: string }>({
+      query: (p) => url('/me/workouts/current', p),
+      keepUnusedDataFor: 0,
+    }),
+    workoutHistory: build.query<Page<Workout>, { studentId: string; params: QueryParams }>({
+      query: ({ studentId, params }) =>
+        url((studentId === 'me' ? '/me' : '/students/' + studentId) + '/workouts', params),
+      keepUnusedDataFor: 0,
+      providesTags: ['Workouts'],
     }),
     notifications: build.query<Page<Notice>, QueryParams>({
       query: (p) => url('/notifications', p),

@@ -1,0 +1,246 @@
+.run,
+.run-part,
+.run-feedback,
+.run-history,
+.run-report > div,
+.run-head {
+  display: grid;
+  min-width: 0;
+  gap: 14px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.run {
+  padding-block: 14px;
+  gap: 24px;
+}
+.run-line,
+.run-start,
+.run-history h2,
+.run-timer > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.run-start {
+  margin-block: 18px;
+}
+.run-head {
+  position: sticky;
+  top: 76px;
+  z-index: 4;
+  padding: 16px 18px;
+  border-radius: 20px;
+  background: var(--brand-panel);
+  color: #fff;
+  box-shadow: 0 6px 16px #09111d18;
+  gap: 8px;
+  font-size: 0.82rem;
+}
+.run-head small {
+  color: #d1d6db;
+}
+.run-head strong,
+.run-timer bdi {
+  display: block;
+  font:
+    700 1.65rem/1.2 ui-monospace,
+    monospace;
+  letter-spacing: 0.03em;
+}
+.run-head progress {
+  width: 100%;
+  height: 6px;
+  border-radius: 9px;
+  overflow: hidden;
+  accent-color: var(--accent);
+  border: 0;
+  background: #41474d;
+}
+.run-head progress::-webkit-progress-bar {
+  background: #41474d;
+}
+.run-head progress::-webkit-progress-value {
+  background: var(--accent);
+}
+.run-timer {
+  border-top: 1px solid #ffffff36;
+  padding-top: 10px;
+}
+.run-timer bdi {
+  font-size: 1.26rem;
+  color: #ffad75;
+}
+.run-part h3,
+.run-feedback h3,
+.run-part legend {
+  font-weight: 800;
+  font-size: 1rem;
+}
+.run-part legend {
+  padding-bottom: 10px;
+}
+.run-part > .button {
+  justify-self: start;
+}
+.run-exercise {
+  padding-block: 2px 8px;
+  border-block-end: 1px solid var(--line);
+}
+.run-exercise .exercise-step {
+  border: 0;
+}
+.run-prior,
+.run-last {
+  background: var(--tint);
+  color: var(--on-tint);
+  border-radius: 12px;
+  padding: 10px 12px;
+  font-size: 0.85rem;
+  line-height: 1.9;
+  overflow-wrap: anywhere;
+}
+.run-set {
+  display: grid;
+  align-items: end;
+  grid-template-columns: 24px repeat(2, minmax(0, 1fr)) 42px;
+  gap: 10px;
+  padding: 10px;
+  border-radius: 15px;
+}
+.run-set .field,
+.run-set .input-wrap,
+.run-set input,
+.run-scores .field,
+.run-scores input {
+  min-width: 0;
+  width: 100%;
+}
+.run-set .input-wrap,
+.run-scores .input-wrap {
+  padding-inline: 10px;
+}
+.run-set span:first-child {
+  line-height: 44px;
+  text-align: center;
+  font-weight: 700;
+}
+.run-set button {
+  width: 42px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--control-line);
+  background: var(--surface);
+  color: var(--muted);
+  border-radius: 13px;
+}
+.run-set.checked {
+  background: var(--tint);
+}
+.run-set.checked button {
+  background: var(--accent);
+  border-color: transparent;
+  color: var(--ink);
+}
+.run fieldset {
+  min-width: 0;
+}
+.run fieldset:disabled {
+  opacity: 0.65;
+}
+.run-scores {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(126px, 100%), 1fr));
+  gap: 12px;
+}
+.run-feedback {
+  padding: 18px;
+  border-radius: 18px;
+  background: var(--soft);
+}
+.run-feedback .span-2 {
+  grid-column: 1/-1;
+}
+.run-history {
+  grid-column: 1/-1;
+  scroll-margin-top: 100px;
+}
+.run-history h2 {
+  justify-content: flex-start;
+}
+.run-report {
+  overflow-wrap: anywhere;
+  font-size: 0.88rem;
+}
+.run-report summary {
+  cursor: pointer;
+  line-height: 2;
+  padding: 6px 0;
+}
+.run-report > div {
+  background: var(--control);
+  color: var(--text);
+  border-radius: 14px;
+  padding: 14px;
+  gap: 8px;
+  line-height: 1.95;
+}
+.run-report blockquote {
+  white-space: pre-wrap;
+  border-inline-start: 3px solid var(--accent);
+  padding-inline-start: 12px;
+}
+@media (max-width: 600px) {
+  .run-head {
+    top: 64px;
+    padding: 12px;
+    gap: 6px;
+  }
+  .run-set {
+    padding: 7px 3px;
+    grid-template-columns: 18px repeat(2, minmax(0, 1fr)) 40px;
+    gap: 6px;
+  }
+  .run-set button {
+    width: 40px;
+  }
+  .run-set label,
+  .run-scores label {
+    font-size: 0.76rem;
+  }
+  .run-feedback {
+    padding: 12px;
+  }
+  .run-timer .button {
+    font-size: 0.73rem;
+    padding: 6px 8px;
+  }
+  .run-scores {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+.run-resume {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+  border-inline-start: 4px solid var(--accent);
+}
+.run-resume .text-link {
+  margin-inline-start: auto;
+}
+.run-resume small {
+  color: var(--muted);
+}
+.run-resume h3 {
+  font-weight: 750;
+  overflow-wrap: anywhere;
+}
+.run :is(input, textarea, select, button) {
+  scroll-margin-block: 240px 95px;
+}
+.run .run-head button {
+  scroll-margin: 0;
+}

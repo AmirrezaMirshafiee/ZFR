@@ -20,7 +20,8 @@ import { EmptyState } from '../ui/states';
 import { LoadState } from '../training/common';
 const descriptions = {
   income: 'مبلغ دریافتیِ پرداخت‌های تأییدشده و پرداخت‌های ناقص با مجوز تمدید، بر اساس تاریخ پرداخت.',
-  debtors: 'کسری هر پرداخت ناقص در زمان بررسی، بدون احتساب تسویه‌های بعدی.',
+  debtors:
+    'ماندهٔ جاری هر پرداخت ناقص پس از کسر واریزهای تکمیلی تأییدشده. برای تسویه روی ردیف بزنید.',
   students: 'شاگردان بایگانی‌نشده با وضعیت عضویت و برنامه امروز. تاریخ هر ردیف، روز ثبت شاگرد است.',
   renewals: 'دوره‌های بعد از اولین عضویت هر شاگرد، بر اساس تاریخ شروع دوره.',
   programs: 'آخرین وضعیت هر برنامه، بر اساس تاریخ شروع تمرین.',
@@ -37,7 +38,9 @@ export function Reports({
   today: string;
 }) {
   const [exporting, setExporting] = useState(false);
-  const [range, setRange] = useState(kind !== 'programs' && kind !== 'students');
+  const [range, setRange] = useState(
+    kind !== 'programs' && kind !== 'students' && kind !== 'debtors',
+  );
   const list = useList(
     'report-' + kind + '-' + filter + '-' + range + '-' + daily + '-' + today,
     { filter: 'all', ...(range ? { from: daily ? today : monthStart(today), to: today } : {}) },
@@ -107,7 +110,7 @@ export function Reports({
       </nav>
       <div className="desk-heading">
         <p className="muted">{descriptions[kind]}</p>
-        {kind === 'programs' && (
+        {(kind === 'programs' || kind === 'debtors') && (
           <Button size="small" variant="secondary" onClick={() => setRange(!range)}>
             {range ? 'همه تاریخ‌ها' : 'انتخاب بازه'}
           </Button>

@@ -18,3 +18,5 @@
 ## تکمیل محلی پس از فاز ۸
 
 [بانک حرکات، گرم‌کردن و سردکردن و آزمون چند حساب](phases/phase-9-training-library.md)
+
+[فاز ۱۰، اجرای جلسه، گزارش تمرین و تسویه بدهی](phases/phase-10-workout-execution.md)

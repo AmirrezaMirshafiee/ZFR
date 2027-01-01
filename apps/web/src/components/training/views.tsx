@@ -238,7 +238,7 @@ export function Notifications({
             label: 'نوع اعلان',
             options: {
               all: 'همه اعلان‌ها',
-              program: 'برنامه تازه',
+              program: 'برنامه و تمرین',
               billing: 'پرداخت و عضویت',
               failed: 'نیاز به بررسی',
             },
@@ -256,11 +256,21 @@ export function Notifications({
             <span className="badge blue">
               {n.type.endsWith('.failed')
                 ? 'نیاز به بررسی'
-                : n.type === 'program.published'
-                  ? 'برنامه تازه'
-                  : 'پرداخت و عضویت'}
+                : n.type === 'workout.completed'
+                  ? 'گزارش تمرین'
+                  : n.type === 'program.published'
+                    ? 'برنامه تازه'
+                    : 'پرداخت و عضویت'}
             </span>
             <p>{n.message}</p>
+            {n.type === 'workout.completed' && n.studentId && (
+              <Link
+                className="text-link"
+                href={'/coach/students/' + n.studentId + '#workout-history'}
+              >
+                مشاهده گزارش تمرین
+              </Link>
+            )}
             {!n.readAt && (
               <Button
                 size="small"

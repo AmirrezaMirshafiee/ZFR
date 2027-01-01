@@ -81,6 +81,7 @@ const notice = new Schema(
     type: String,
     message: String,
     versionId: Schema.Types.ObjectId,
+    studentId: Schema.Types.ObjectId,
     dedupeKey: { type: String, unique: true },
     readAt: { type: Date, default: null },
   },

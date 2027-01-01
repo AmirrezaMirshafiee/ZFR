@@ -132,6 +132,65 @@ test('coach assigns a staged session and only the intended member can open its g
     expect((await other.request.get('/api/v1/me/versions/' + version.id)).status()).toBe(404);
     expect((await (await other.request.get('/api/v1/me/programs')).json()).total).toBe(0);
     expect((await other.request.get('/api/v1/exercises')).status()).toBe(403);
+    await member.getByRole('button', { name: 'شروع تمرین', exact: true }).click();
+    const run = member.locator('.run');
+    await expect(run.getByRole('button', { name: 'پایان تمرین', exact: true })).toBeDisabled();
+    const first = run.locator('.run-set').first();
+    await first.getByLabel('ثانیه').fill('۱۲');
+    await first.getByLabel('وزنه (کیلو)').fill('۲۲٫۵');
+    await first.getByRole('button').click();
+    await run
+      .getByRole('button', { name: /استراحت .* ثانیه/ })
+      .first()
+      .click();
+    await expect(run.locator('.run-timer')).toContainText('استراحت');
+    await run.getByRole('button', { name: 'توقف موقت' }).click();
+    await expect(run.getByRole('button', { name: 'ادامه تمرین' })).toBeVisible();
+    await member.reload();
+    await expect(first.getByLabel('ثانیه')).toHaveValue('12');
+    await expect(first.getByLabel('وزنه (کیلو)')).toHaveValue('22.5');
+    await expect(first.getByRole('button')).toBeDisabled();
+    await run.getByRole('button', { name: 'ادامه تمرین' }).click();
+    await run.getByRole('button', { name: 'بستن تایمر' }).click();
+    await run.getByRole('button', { name: 'شروع تایمر WOD' }).click();
+    await expect(run.locator('.run-timer')).toContainText('زمان باقی‌مانده');
+    await run.getByRole('button', { name: 'ثبت زمان' }).click();
+    await run.getByLabel('نوع اجرا').selectOption('scaled');
+    await run.getByLabel('راند کامل').fill('۴');
+    await run.getByLabel('تکرار اضافه').fill('۹');
+    await run.getByLabel('سختی تمرین از ۱۰').selectOption('7');
+    await run.getByLabel('یادداشت برای مربی').fill('تمرین بدون درد انجام شد');
+    await expect(run.locator('.run-head')).toContainText('ذخیره شد');
+    expect(await member.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+      true,
+    );
+    await member.screenshot({
+      path: 'output/previews/run-' + info.project.name + '.png',
+      scale: 'css',
+      fullPage: true,
+    });
+    await run.getByRole('button', { name: 'پایان تمرین', exact: true }).click();
+    await member.getByRole('button', { name: 'ثبت و ارسال گزارش' }).click();
+    await expect(member.locator('.run-report')).toContainText('تمرین بدون درد انجام شد');
+    await page.goto('/coach/notifications');
+    await page.getByRole('link', { name: 'مشاهده گزارش تمرین' }).first().click();
+    const report = page.locator('#workout-history .run-report').first();
+    await report.locator('summary').click();
+    await expect(report).toContainText('تمرین بدون درد انجام شد');
+    await expect(report).toContainText('۲۲٫۵ کیلو');
+    await expect(report).toContainText('۱۲ ثانیه');
+    await expect(report).toContainText('Scaled');
+    await expect(report).toContainText('۴ راند');
+    await member.getByRole('button', { name: 'شروع تمرین', exact: true }).click();
+    await expect(run.locator('.run-prior').first()).toContainText('۲۲٫۵ کیلو');
+    await run.getByRole('button', { name: 'توقف موقت' }).click();
+    await expect(run.getByRole('button', { name: 'ادامه تمرین' })).toBeVisible();
+    await member.goto('/student');
+    await member.locator('.run-resume').click();
+    await expect(run.getByRole('button', { name: 'ادامه تمرین' })).toBeVisible();
+    await member.goto('/student/account');
+    await expect(member.locator('#workout-history .run-report')).toHaveCount(1);
+    expect((await (await other.request.get('/api/v1/me/workouts')).json()).total).toBe(0);
   } finally {
     await member.close();
     await other.close();

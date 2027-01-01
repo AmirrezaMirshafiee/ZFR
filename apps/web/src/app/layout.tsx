@@ -10,6 +10,7 @@ import './globals.css';
 import './controls.css';
 import './billing.css';
 import './portal.css';
+import './execution.css';
 import './management.css';
 import './feedback.css';
 const estedad = localFont({

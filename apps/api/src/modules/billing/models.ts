@@ -37,6 +37,9 @@ const payment = new Schema(
     reviewedAt: Date,
     reviewedBy: id,
     requestId: String,
+    debtId: { type: id, index: true, sparse: true },
+    settledAmount: { type: Number, min: 0, default: 0 },
+    settledAt: Date,
   },
   { timestamps: true },
 );

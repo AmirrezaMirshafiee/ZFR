@@ -1,3 +1,4 @@
+import { workoutsRouter } from './modules/training/workouts.js';
 import { operations, reportFailure } from './core/operations.js';
 import { centerRouter } from './modules/notifications/center.js';
 import { reportsRouter } from './modules/reports/routes.js';
@@ -78,6 +79,7 @@ export function createApp(
   app.use('/api/v1/reports', reportsRouter());
   app.use('/api/v1/settings', studioRouter(config));
   app.use('/api/v1', billingRouter());
+  app.use('/api/v1', workoutsRouter());
   app.use('/api/v1', trainingRouter());
   app.use('/api/v1/me', studentTrainingRouter());
   app.use('/api/v1/notifications', centerRouter(), notificationRouter());

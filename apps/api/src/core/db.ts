@@ -1,3 +1,4 @@
+import { WorkoutLog } from '../modules/training/workout-model.js';
 import { SmsDaily } from './operations.js';
 import { Studio } from '../modules/settings/studio.js';
 import { Preference, Subscription } from '../modules/notifications/push.js';
@@ -26,6 +27,7 @@ export async function connectDb(uri: string) {
   await Promise.all(
     [
       Preference,
+      WorkoutLog,
       Subscription,
       DownloadLog,
       Settings,

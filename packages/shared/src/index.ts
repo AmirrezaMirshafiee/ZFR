@@ -4,3 +4,4 @@ export * from './training';
 export * from './billing';
 export * from './portal';
 export * from './management';
+export * from './workouts';

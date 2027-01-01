@@ -38,7 +38,7 @@ export function LockedProgram({ payment }: { payment: StudentDashboard['payment'
             : rejected
               ? 'رسید رد شد. قبل از واریز دوباره، دلیل رد را بخوانید و رسید را اصلاح کنید.'
               : partial
-                ? 'پرداخت ناقص ثبت شده است. برای تسویه با مربی هماهنگ کنید.'
+                ? 'پرداخت ناقص ثبت شده است. از بخش پرداخت، رسید تسویه بدهی را بفرستید.'
                 : 'برای باز شدن برنامه جدید، عضویت خود را تمدید کنید.'}
         </p>
         <Link className="text-link" href="/student/payments">
@@ -100,7 +100,7 @@ function TermRing({ term }: { term: StudentDashboard['membership'] }) {
 export function StudentHome({ name }: { name: string }) {
   const r = resource(panelApi.useDashboardQuery(undefined, { refetchOnMountOrArgChange: true }));
   if (!r.data) return <LoadState shape="dashboard" error={r.error} reload={r.reload} />;
-  const { membership: term, payment, active, notices, locked } = r.data;
+  const { membership: term, payment, active, notices, locked, resume } = r.data;
   const day = active?.day;
   const pending = payment?.status === 'pending';
   return (
@@ -162,6 +162,23 @@ export function StudentHome({ name }: { name: string }) {
           </Button>
         </div>
       </section>
+      {resume && (
+        <Link
+          className="card run-resume"
+          href={
+            '/student/programs/' + resume.versionId + '?session=' + encodeURIComponent(resume.dayId)
+          }
+        >
+          <Dumbbell size={21} />
+          <div>
+            <small>{resume.running ? 'در حال اجرا' : 'متوقف‌شده'}</small>
+            <h3>{resume.title}</h3>
+          </div>
+          <span className="text-link">
+            ادامه تمرین <ArrowLeft size={17} />
+          </span>
+        </Link>
+      )}
       {locked && <LockedProgram payment={payment} />}
       <div className="student-metrics">
         <TermRing term={term} />
@@ -185,7 +202,7 @@ export function StudentHome({ name }: { name: string }) {
                 : pending
                   ? 'رسید شما به مربی رسید.'
                   : payment.status === 'partial' && !payment.extended
-                    ? 'برای تسویه با مربی هماهنگ کنید.'
+                    ? 'از بخش پرداخت، رسید تسویه بدهی را بفرستید.'
                     : payment.reason || 'سوابق پرداخت و دوره‌های شما'}
             </p>
             <span className="text-link">

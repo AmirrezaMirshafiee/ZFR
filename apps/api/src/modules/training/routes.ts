@@ -499,6 +499,7 @@ export function notificationRouter() {
                   ? {
                       $in: [
                         'payment.submitted',
+                        'payment.settlement',
                         'payment.approved',
                         'payment.free',
                         'payment.exception',
@@ -507,13 +508,13 @@ export function notificationRouter() {
                         'membership.reminder',
                       ],
                     }
-                  : 'program.published',
+                  : { $in: ['program.published', 'workout.completed'] },
           }
         : {}),
     };
     const [items, total] = await Promise.all([
       Notification.find(filter)
-        .select('type message createdAt readAt versionId')
+        .select('type message createdAt readAt versionId studentId')
         .sort(order(q.sort, 'message'))
         .skip((q.page - 1) * 30)
         .limit(30),
